@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Kualoa Ranch Drive</title>
+<meta name="claude:search" content="An unofficial 3D driving game around a stylized Kualoa Ranch. Drive a ranch truck on dirt trails, collect stamps at stops, and follow a minimap. Also a virtual ranch tour or free-roam driving game.">
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overflow:hidden;background:#9fd3ea;color:#fdf3d8;font:14px "Trebuchet MS",system-ui,sans-serif;touch-action:none;user-select:none;-webkit-user-select:none}
+canvas{display:block}
+.sign{position:fixed;background:#3f2f1e;border:2px solid #c89b52;border-radius:6px;padding:8px 12px}
+#hud{top:calc(10px + env(safe-area-inset-top,0px));left:10px;max-width:52vw}
+#near{font-size:18px;font-weight:700}
+#map{position:fixed;top:calc(10px + env(safe-area-inset-top,0px));right:10px;width:120px;height:180px;background:#2f86a6;border:2px solid #c89b52;border-radius:6px}
+button{position:fixed;bottom:calc(18px + env(safe-area-inset-bottom,0px));width:68px;height:68px;border-radius:50%;border:2px solid #c89b52;background:#3f2f1ecc;color:#fdf3d8;font:700 14px inherit;touch-action:none}
+button:active{background:#a8481f}
+#l{left:12px}#r{left:90px}#b{right:96px}#g{right:12px;width:76px;height:76px}
+#msg{left:50%;top:42%;transform:translate(-50%,-50%);width:min(88vw,380px);text-align:center;line-height:1.45}
+</style>
+</head>
+<body>
+<div id="hud" class="sign"><div id="near">Visitor Center</div><div id="info"></div></div>
+<canvas id="map" width="240" height="360" aria-label="Ranch map"></canvas>
+<div id="msg" class="sign" role="status">Loading the ranch…</div>
+<button id="l" aria-label="Steer left">Left</button><button id="r" aria-label="Steer right">Right</button>
+<button id="b">Brake</button><button id="g">Gas</button>
+<script src="https://cdn.jsdelivr.net/npm/three@0.159.0/build/three.min.js"></script>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+if(!window.THREE){$("msg").textContent="The 3D engine didn’t load. Check your connection and reload.";throw 0}
+// Coordinates are traced from the outline image: x east, z south.
+const P=(x,y)=>[(x-750)*.9,(y-1150)*.9], L=a=>a.map(p=>P(...p));
+const coast=L([[135,1595],[230,1505],[340,1430],[365,1380],[345,1330],[355,1265],[428,1200],[398,1165],[430,1110],[500,1040],[485,980],[505,915],[430,800],[465,720],[505,660],[515,580],[540,520],[605,490],[620,420],[665,380],[715,398],[762,348],[842,432],[890,402],[955,480],[998,665],[1040,662],[1145,745],[1170,860],[1220,945],[1258,960],[1265,1030],[1345,1190],[1335,1220],[1330,1310],[1310,1450],[1180,1500],[1070,1540],[1080,1560],[1130,1590],[1165,1730],[1060,1750],[995,1790],[945,1785],[890,1750],[885,1810],[850,1850],[770,1880],[815,1975],[760,1998],[675,1985],[600,1920],[540,1840],[420,1770],[260,1695],[170,1655]]);
+const trails=[
+[[1080,1400],[1200,1280],[1195,1080],[1100,930],[950,830],[760,800],[610,760],[650,600],[820,620],[950,730],[1100,930]],
+[[1080,1400],[950,1440],[750,1420],[550,1500],[400,1580],[530,1670],[700,1660],[850,1540],[950,1440]],
+[[1080,1400],[1150,1500],[1185,1620],[1130,1710]],
+[[1200,1280],[1180,1335],[1080,1400]]].map(L);
+const ridges=[
+[90,75,[[500,1000],[700,1040],[900,1080],[1070,1160]]],
+[95,85,[[780,380],[620,560],[520,800],[510,1000],[390,1250],[220,1560]]],
+[55,70,[[260,1640],[500,1780],[700,1950]]],
+[60,65,[[760,360],[930,520],[1020,700],[1140,800]]]].map(([h,w,a])=>[h,w,L(a)]);
+const stops=[["Visitor Center",1080,1400,"#c0392b"],["Sugar Mill",1180,1335,"#8d8d86"],["WWII Bunker",1195,1080,"#6b7258"],["Fallen Log",950,830,"#7a4a25"],["Boneyard",950,730,"#eee5cf"],["Giant Footprints",760,800,"#5b4226"],["Creature Bunker",650,600,"#59636b"],["Zipline",550,1500,"#e0a100"],["Taro Patch",400,1580,"#2f8f5b"],["Fishpond",950,1440,"#2b7fbf"],["Secret Island Beach",1130,1710,"#e8c583"]].map(([n,x,y,c])=>({n,c,p:P(x,y),got:false}));
+const pond=P(1030,1650), PR=72;
+function segD(x,z,a){let m=1e9;for(let i=1;i<a.length;i++){const[ax,az]=a[i-1],[bx,bz]=a[i],dx=bx-ax,dz=bz-az,t=Math.max(0,Math.min(1,((x-ax)*dx+(z-az)*dz)/(dx*dx+dz*dz)));m=Math.min(m,Math.hypot(x-ax-t*dx,z-az-t*dz))}return m}
+function inside(x,z){let c=false;for(let i=0,j=coast.length-1;i<coast.length;j=i++){const[a,b]=coast[i],[d,e]=coast[j];if(b>z!=e>z&&x<(d-a)*(z-b)/(e-b)+a)c=!c}return c}
+const road=(x,z)=>Math.min(...trails.map(t=>segD(x,z,t)));
+function height(x,z){
+ if(!inside(x,z))return -6;
+ if(Math.hypot(x-pond[0],z-pond[1])<PR)return -3;
+ let h=0;for(const[H,w,a]of ridges){const d=segD(x,z,a);h=Math.max(h,H*Math.exp(-((d/w)**2))*(1+.18*Math.sin(x*.11+z*.04)))}
+ const k=Math.max(0,Math.min(1,(road(x,z)-14)/45));return 1+h*k*k}
+const scene=new THREE.Scene();scene.background=new THREE.Color("#9fd3ea");scene.fog=new THREE.Fog("#9fd3ea",350,1300);
+const cam=new THREE.PerspectiveCamera(60,innerWidth/innerHeight,1,3000);
+const ren=new THREE.WebGLRenderer({antialias:true});ren.setPixelRatio(Math.min(devicePixelRatio,1.5));ren.setSize(innerWidth,innerHeight);document.body.prepend(ren.domElement);
+onresize=()=>{cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();ren.setSize(innerWidth,innerHeight)};
+scene.add(new THREE.HemisphereLight(0xffffff,0x52703a,2));const sun=new THREE.DirectionalLight(0xfff0cc,1.6);sun.position.set(200,300,100);scene.add(sun);
+const mat=c=>new THREE.MeshLambertMaterial({color:c,flatShading:true});
+function mesh(g,c,x,y,z,parent=scene){const m=new THREE.Mesh(g,mat(c));m.position.set(x,y,z);parent.add(m);return m}
+const box=(w,h,d,c,x,y,z,p)=>mesh(new THREE.BoxGeometry(w,h,d),c,x,y,z,p);
+// terrain
+const tg=new THREE.PlaneGeometry(1300,1800,195,270).rotateX(-Math.PI/2),pos=tg.attributes.position,col=[],C=new THREE.Color();
+for(let i=0;i<pos.count;i++){const x=pos.getX(i),z=pos.getZ(i),h=height(x,z);pos.setY(i,h);
+ C.set(h<0?"#d9c78d":road(x,z)<9?"#a9653c":h>45?"#24502c":h>12?"#3c7a35":"#7fae45");col.push(C.r,C.g,C.b)}
+tg.setAttribute("color",new THREE.Float32BufferAttribute(col,3));tg.computeVertexNormals();
+scene.add(new THREE.Mesh(tg,new THREE.MeshLambertMaterial({vertexColors:true,flatShading:true})));
+mesh(new THREE.PlaneGeometry(6000,6000).rotateX(-Math.PI/2),"#2f9ab5",0,-.6,0);
+const isle=P(1420,1700);mesh(new THREE.ConeGeometry(35,48,9),"#3c7a35",isle[0],20,isle[1]);
+// palms and cattle
+let seed=7;const rnd=()=>(seed=seed*16807%2147483647)/2147483647;
+const trunk=new THREE.InstancedMesh(new THREE.CylinderGeometry(.4,.7,9,5),mat("#8a6a45"),700),leaf=new THREE.InstancedMesh(new THREE.ConeGeometry(4,3,6),mat("#2e7d3c"),700),M=new THREE.Matrix4();
+for(let n=0,t=0;n<700&&t<20000;t++){const x=rnd()*1200-600,z=rnd()*1600-750,h=height(x,z);if(h<0||h>50||road(x,z)<16)continue;trunk.setMatrixAt(n,M.makeTranslation(x,h+4,z));leaf.setMatrixAt(n,M.makeTranslation(x,h+9.5,z));n++}
+scene.add(trunk,leaf);
+for(let n=0,t=0;n<30&&t<4000;t++){const x=rnd()*600-200,z=rnd()*900-500,h=height(x,z);if(h<0||h>6||road(x,z)<14)continue;n++;const c=n%2?"#4a3526":"#e9e1d0";box(2,2,4,c,x,h+2,z);box(1.4,1.4,1.4,c,x,h+3,z+2.6)}
+// stop markers, set beside the trail
+for(const s of stops){const x=s.p[0]+13,z=s.p[1]+4,y=Math.max(1,height(x,z));
+ if(s.n=="Boneyard")for(let i=0;i<6;i++)mesh(new THREE.TorusGeometry(6,.7,5,10,Math.PI),s.c,x,y,z+i*3);
+ else if(s.n=="Fallen Log")mesh(new THREE.CylinderGeometry(2.5,3,24,8),s.c,x,y+2,z).rotation.x=Math.PI/2;
+ else if(s.n=="Giant Footprints")for(let i=0;i<4;i++)mesh(new THREE.CylinderGeometry(5,5,.6,7),s.c,x+(i%2)*9,y+.2,z+i*12-18);
+ else{box(12,7,9,s.c,x+4,y+3.5,z);mesh(new THREE.ConeGeometry(9,4,4),"#3f2f1e",x+4,y+9,z).rotation.y=Math.PI/4}
+ s.ring=mesh(new THREE.TorusGeometry(10,.8,6,24),"#ffd23f",s.p[0],4,s.p[1]);s.ring.rotation.x=Math.PI/2}
+// ranch truck
+const car=new THREE.Group();box(5,2,8,"#4f6b3a",0,2.4,0,car);box(4.6,1.8,2.6,"#3f2f1e",0,4.2,1,car);box(5,.4,5,"#d8c79a",0,6.2,-.5,car);
+for(const x of[-2.3,2.3]){for(const z of[-3,1.8])box(.3,3,.3,"#222222",x,4.6,z,car);for(const z of[-2.8,2.8])mesh(new THREE.CylinderGeometry(1.4,1.4,1,10).rotateZ(Math.PI/2),"#222222",x*1.2,1.4,z,car)}
+scene.add(car);const arrow=mesh(new THREE.ConeGeometry(1.2,3.5,4).rotateX(Math.PI/2),"#ffd23f",0,0,0);
+let x=stops[0].p[0],z=stops[0].p[1],dir=Math.PI,v=0,count=0,quiet=4;
+const key={};
+const map={a:"l",arrowleft:"l",d:"r",arrowright:"r",w:"g",arrowup:"g",s:"b",arrowdown:"b"," ":"b"};
+for(const[e,on]of[["keydown",true],["keyup",false]])addEventListener(e,ev=>{const k=map[ev.key.toLowerCase()];if(k){key[k]=on;ev.preventDefault()}});
+for(const id of["l","r","g","b"]){const el=$(id);el.onpointerdown=e=>{e.preventDefault();el.setPointerCapture(e.pointerId);key[id]=true};el.onpointerup=el.onpointercancel=el.onlostpointercapture=()=>key[id]=false}
+addEventListener("blur",()=>{for(const k in key)key[k]=false});
+function say(t){$("msg").textContent=t;$("msg").hidden=false;quiet=4}
+say("Drive the trails and pass through all the gold rings. Use Gas, Brake, Left and Right, or your arrow keys. Stylized and unofficial, not a route map.");
+const mc=$("map").getContext("2d"),mm=([a,b])=>[(a+600)*.2,(b+730)*.228];
+function line(a,c,w,fill){mc.beginPath();a.forEach(p=>mc.lineTo(...mm(p)));if(fill){mc.closePath();mc.fillStyle=c;mc.fill()}else{mc.strokeStyle=c;mc.lineWidth=w;mc.stroke()}}
+function dot(p,c,r){mc.beginPath();mc.arc(...mm(p),r,0,7);mc.fillStyle=c;mc.fill()}
+let last=performance.now();
+ren.setAnimationLoop(now=>{const dt=Math.min(.05,(now-last)/1000);last=now;
+ const off=road(x,z)>10,max=off?18:45;
+ v+=((key.g?32:0)-(key.b?45:0))*dt;v-=v*(off?.8:.35)*dt;v=Math.max(-12,Math.min(max,v));
+ dir+=((key.l?1:0)-(key.r?1:0))*1.7*dt*Math.max(-1,Math.min(1,v/12));
+ const nx=x+Math.sin(dir)*v*dt,nz=z+Math.cos(dir)*v*dt,h=height(nx,nz);
+ if(h<0||h>9){v*=-.3}else{x=nx;z=nz}
+ const y=Math.max(1,height(x,z));car.position.set(x,y,z);car.rotation.y=dir;
+ cam.position.lerp(new THREE.Vector3(x-Math.sin(dir)*30,0,z-Math.cos(dir)*30).setY(Math.max(y+14,height(x-Math.sin(dir)*30,z-Math.cos(dir)*30)+6)),Math.min(1,dt*4));cam.lookAt(x,y+4,z);
+ let next=null,nd=1e9;for(const s of stops){const d=Math.hypot(x-s.p[0],z-s.p[1]);if(!s.got&&d<14){s.got=true;s.ring.visible=false;count++;say(count==stops.length?"All stops visited. Nice driving!":"Stamped: "+s.n)}if(!s.got&&d<nd){next=s;nd=d}}
+ arrow.visible=!!next;if(next){arrow.position.set(x,y+10,z);arrow.lookAt(next.p[0],y+10,next.p[1])}
+ $("near").textContent=next?"Next: "+next.n:"Tour complete";$("info").textContent=count+" of "+stops.length+" stops, "+Math.round(Math.abs(v)*.6)+" mph";
+ if(quiet>0&&(quiet-=dt)<=0)$("msg").hidden=true;
+ mc.clearRect(0,0,240,360);line(coast,"#6da23f",0,true);for(const[,,a]of ridges)line(a,"#2b5a2f",9);for(const t of trails)line(t,"#e0a06a",3);dot(pond,"#2f86a6",15);
+ for(const s of stops)dot(s.p,s.got?"#ffffff":"#ffd23f",5);dot([x,z],"#d7261e",7);
+ ren.render(scene,cam)});
+</script>
+</body>
+</html>
