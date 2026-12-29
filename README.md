@@ -14,3 +14,5 @@ Live: https://sabertoothlyon.github.io/kualoadrive/
 Themes: Original, Vessel Ops, Pirate, Vice Sunset, Kualoa, and Plain — switchable in the corner picker, choice remembered on-device.
 
 Themes: Vessel Ops is the default; Original, Pirate, Vice Sunset, Kualoa, and Plain are selectable in the corner picker.
+
+Forest-realism workover: ~180k instanced trees (procedural species incl. ironwood, mossy bases, wind sway), branched-blade grass along roads/field edges, slope-based Koʻolau rock faces with strata, wet streaks and talus boulders, time-of-day cycle (dawn/day/golden/dusk/night/auto), trade-wind shower and heavy-mist weather driving the same wind as the vegetation, and night building/headlights. Quality toggle gates grass/far-tree density, rain, shadows and reflections for phones.
