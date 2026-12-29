@@ -1,6 +1,6 @@
 # Kualoa Ranch Drive
 
-![Kualoa Ranch Drive](assets/cover.svg)
+![Kualoa Ranch Drive](assets/cover.jpg)
 
 
 A drivable 3D tour of Kualoa Ranch built on real map data.
@@ -12,3 +12,5 @@ A drivable 3D tour of Kualoa Ranch built on real map data.
 Live: https://sabertoothlyon.github.io/kualoadrive/
 
 Themes: Original, Vessel Ops, Pirate, Vice Sunset, Kualoa, and Plain — switchable in the corner picker, choice remembered on-device.
+
+Themes: Vessel Ops is the default; Original, Pirate, Vice Sunset, Kualoa, and Plain are selectable in the corner picker.
