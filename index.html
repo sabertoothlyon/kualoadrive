@@ -711,8 +711,8 @@ for(let i=0;i<pos.count;i++){const h=H[i];pos.setY(i,h);const gx=i%nx,gz=i/nx|0;
   biomeTint(C,W+gx*S,N+gz*S,h,LC[i],.34*(1-sstep(.5,1,slope)));} // ground tint gradient, rock faces exempt
  if(h>250)C.multiplyScalar(.86);col.push(C.r,C.g,C.b)}
 tg.setAttribute("color",new THREE.Float32BufferAttribute(col,3));tg.computeVertexNormals();
-const terrain=new THREE.Mesh(tg,new THREE.MeshLambertMaterial({vertexColors:true}));scene.add(terrain);
-const ocean=mesh(new THREE.PlaneGeometry(30000,30000).rotateX(-Math.PI/2),"#2f9ab5",0,-1,0);
+const terrain=new THREE.Mesh(tg,new THREE.MeshLambertMaterial({vertexColors:true}));terrain.matrixAutoUpdate=false;scene.add(terrain);
+const ocean=mesh(new THREE.PlaneGeometry(30000,30000).rotateX(-Math.PI/2),"#2f9ab5",0,-1,0);ocean.matrixAutoUpdate=false;ocean.updateMatrix();
 const roadM=[],bldM=[];
 for(const[w,c,p]of roads){const v=[],ix=[];
  for(let i=1;i<p.length;i++){const[a,b]=p[i-1],[e,d]=p[i],l=Math.hypot(e-a,d-b)||1,ox=-(d-b)/l*w/2,oz=(e-a)/l*w/2,n=Math.ceil(l/8);
@@ -842,7 +842,7 @@ function buildFar(){const byChunk=new Map();
   a.forEach(([sp,x,y,z,sc,r,fo],i)=>{put(f,i,x,y,z,sc,r);biomeTint(C.set(FAR[sp]).multiplyScalar((fo?.82+hash01(x,z,vegSeed+31)*.36:.82+vrnd()*.36)*(vegSeed===DEFSEED?1:.92+hash01(sp,vegSeed,5)*.16)),x,z,y,cover(x,z),.38);ca[i*3]=C.r;ca[i*3+1]=C.g;ca[i*3+2]=C.b});
   f.computeBoundingSphere();f.userData.n=a.length;f.userData.x=a[0][1];f.userData.z=a[0][3];
   let sx=0,sz=0;for(const p of a){sx+=p[1];sz+=p[3]}f.userData.x=sx/a.length;f.userData.z=sz/a.length;
-  scene.add(f);farChunks.push(f)}}
+  f.matrixAutoUpdate=false;scene.add(f);farChunks.push(f)}}
 buildTrees();buildFar();if(vegSeed!==DEFSEED)seed=advState(seed,NA);
 // rock outcrops / talus boulders on steep faces
 const rockChunks=[];let rockCount=0;
@@ -859,7 +859,7 @@ const rockChunks=[];let rockCount=0;
    im.setColorAt(i,C.setHSL(.07+rnd()*.03,.18+rnd()*.16,.3+rnd()*.22))});
   im.computeBoundingSphere();im.receiveShadow=true;im.userData.n=a.length;
   let sx=0,sz=0;for(const p of a){sx+=p[0];sz+=p[2]}im.userData.x=sx/a.length;im.userData.z=sz/a.length;
-  scene.add(im);rockChunks.push(im)}}
+  im.matrixAutoUpdate=false;scene.add(im);rockChunks.push(im)}}
 // branched-blade grass: stem + branch leaflets, instanced, wind in shader (own implementation)
 const grassChunks=[];let grassCount=0,buildGrass;
 const windU={value:0},windAmp={value:1};
@@ -897,7 +897,7 @@ const windU={value:0},windAmp={value:1};
   a.forEach(([x,y,z,sc,r],i)=>{put(im,i,x,y,z,sc,r);im.setColorAt(i,biomeTint(C.setHSL(.24+vrnd()*.05+(vegSeed===DEFSEED?0:(hash01(1,vegSeed,7)-.5)*.04),.55,.32+vrnd()*.2),x,z,y,cover(x,z),.45))});
   im.computeBoundingSphere();im.userData.n=a.length;
   let sx=0,sz=0;for(const p of a){sx+=p[0];sz+=p[2]}im.userData.x=sx/a.length;im.userData.z=sz/a.length;
-  im.visible=false;scene.add(im);grassChunks.push(im)}};
+  im.visible=false;im.matrixAutoUpdate=false;scene.add(im);grassChunks.push(im)}};
  buildGrass();if(vegSeed!==DEFSEED)seed=advState(seed,NB);}
 let treeTotal=[...cells.values()].reduce((n,c)=>n+c.list.length,0);
 function vegHash(){let h=2166136261;for(const c of cells.values())for(const list of[c.list,c.extra||[]])for(const[sp,x,y,z,sc]of list)h=(Math.imul(h^(sp*1000003+(x*10|0)),16777619)+(z*10|0)+(sc*1000|0))>>>0;return h}
@@ -922,7 +922,7 @@ window.__krd.regen=regen;
  b.addEventListener("click",e=>{if(held){held=false;return}if(e.shiftKey)return go(DEFSEED);
   let sd=vegSeed;while(sd===vegSeed)sd=1+Math.floor(Math.random()*99998);go(sd)});}
 function lod(x,z,reach=Q1.high?430:270,far=3000){for(const c of cells.values()){const d=Math.hypot(c.x-x,c.z-z),near=d<reach;
-  if(near&&!c.near){c.near=new THREE.Group();const by={};for(const p of c.list)(by[p[0]]??=[]).push(p);for(const sp in by){const im=new THREE.InstancedMesh(geos[sp],pmat,by[sp].length);by[sp].forEach(([,x,y,z,sc,r],i)=>{put(im,i,x,y,z,sc,r);im.setColorAt(i,biomeTint(C.setScalar(vegSeed===DEFSEED?1:.9+hash01(+sp,vegSeed,5)*.2),x,z,y,cover(x,z),.26))});im.computeBoundingSphere();c.near.add(im)}dressCell(c.near,by,c);scene.add(c.near)}
+  if(near&&!c.near){c.near=new THREE.Group();const by={};for(const p of c.list)(by[p[0]]??=[]).push(p);for(const sp in by){const im=new THREE.InstancedMesh(geos[sp],pmat,by[sp].length);by[sp].forEach(([,x,y,z,sc,r],i)=>{put(im,i,x,y,z,sc,r);im.setColorAt(i,biomeTint(C.setScalar(vegSeed===DEFSEED?1:.9+hash01(+sp,vegSeed,5)*.2),x,z,y,cover(x,z),.26))});im.computeBoundingSphere();c.near.add(im)}dressCell(c.near,by,c);c.near.traverse(o=>{o.matrixAutoUpdate=false;o.updateMatrix()});scene.add(c.near)}
   if(c.near){c.near.visible=near;if(d>1000){scene.remove(c.near);c.near.children.forEach(m=>m.dispose());c.near=null}}}
  for(const f of farChunks){const d=Math.hypot(f.userData.x-x,f.userData.z-z);f.visible=d>230&&d<far}
  for(const f of rockChunks){const d=Math.hypot(f.userData.x-x,f.userData.z-z);f.visible=d<far}
@@ -950,7 +950,7 @@ const ANIMAL={cow:["#5a3a28",1],pied:["#f2efe6",1],sheep:["#e8e1d2",.6],pig:["#8
   for(const px of[-.45,.45])for(const pz of[-.9,.9])bx(.28,1,.28,"#2e241c",px,.5,pz);
   const list=byType[t],im=new THREE.InstancedMesh(mergeGeometries(parts,false),herdMat,list.length);
   list.forEach(([x,y,z,sc,r],i)=>put(im,i,x,y,z,sc,r));
-  im.computeBoundingSphere();im.castShadow=false;im.receiveShadow=false;scene.add(im);
+  im.computeBoundingSphere();im.castShadow=false;im.receiveShadow=false;im.matrixAutoUpdate=false;scene.add(im);
   if(window.__krd)(window.__krd.herds??={})[t]=list.length}}
 // ---------- wildlife from the flora and fauna file ----------
 const Z_=(()=>{// Every animal faces +Z. Parts are [radius, position, stretch, color].
@@ -1136,12 +1136,22 @@ for(const[t,cx,cz,n]of herds)if(t=="pig"||t=="hen")for(let i=0;i<n;i++)addWild(t
 const pond=D.stops.find(s=>s[0].includes("Fishpond")),isle=D.stops.find(s=>s[0].includes("Sugar"));
 function shore(make,n,sc,mode,c){for(let i=0,t=0;i<n&&t<9000;t++){const x=c[1]+rnd()*900-450,z=c[2]+rnd()*900-450,h=height(x,z);if(mode=="swim"?h>-4:!(h>-4&&h<3)||onRoad(x,z))continue;addWild(make,x,z,sc,mode);i++}}
 shore(Z_.aeo,18,4,"wade",pond);shore(Z_.alae,14,4,"wade",pond);shore(Z_.auku,10,4,"wade",pond);shore(Z_.honu,14,4,"swim",pond);shore(Z_.honu,8,4,"swim",isle);
-let animScan=0,animFrame=0;const animNear=[];
+// spatial grid over static home positions (400u cells; visibility was always judged from home,
+// wander radius <=55): the 3Hz scan touches only cells overlapping range, only near animals stay
+// in the scene graph, and the per-frame update is O(near) instead of O(all wildlife)
+const wildGrid=new Map();for(const w of wild){const k=gk(Math.floor(w.x/400),Math.floor(w.z/400));let a=wildGrid.get(k);if(!a)wildGrid.set(k,a=[]);a.push(w);scene.remove(w.m)}
+let animScan=0,animFrame=0,animNear=[],animPrev=[];
 function animals(t,fx,fz,range){animFrame++;
- if(t-animScan>.33){animScan=t;animNear.length=0; // 3Hz scan: visibility + nearest-10 detailed tier
-  for(const w of wild){w.d=Math.hypot(w.x-fx,w.z-fz);w.m.visible=w.d<range;if(w.m.visible)animNear.push(w)}
-  animNear.sort((a,b)=>a.d-b.d);animNear.forEach((w,i)=>w.detail=i<10||w.d<90)}
- for(const w of wild){const{m,x,z,mode,ph,r}=w;if(!m.visible)continue;
+ if(t-animScan>.33){animScan=t;let checked=0; // 3Hz scan: visibility + nearest-10 detailed tier
+  [animPrev,animNear]=[animNear,animPrev];animNear.length=0;
+  for(const w of animPrev)w.m.visible=false;
+  if(range>0)for(let i=Math.floor((fx-range)/400);i<=Math.floor((fx+range)/400);i++)for(let j=Math.floor((fz-range)/400);j<=Math.floor((fz+range)/400);j++){
+   const a=wildGrid.get(gk(i,j));if(!a)continue;
+   for(const w of a){checked++;w.d=Math.hypot(w.x-fx,w.z-fz);if(w.d<range){w.m.visible=true;animNear.push(w)}}}
+  animNear.sort((a,b)=>a.d-b.d);animNear.forEach((w,i)=>{w.detail=i<10||w.d<90;if(!w.m.parent)scene.add(w.m)});
+  for(const w of animPrev)if(!w.m.visible&&w.m.parent)scene.remove(w.m);
+  const pf=window.__krd.perf??(window.__krd.perf={});pf.wild=wild.length;pf.animChecked=checked;pf.animNear=animNear.length}
+ for(const w of animNear){const{m,x,z,mode,ph,r}=w;
   if(!w.detail&&(animFrame+w.ph*10|0)%3)continue; // far tier updates 1/3 frames, glide via time-based paths
  const{wings,head}=m.userData,a=t*(mode=="fly"?.25:mode=="swim"?.15:.35)+ph,moving=Math.sin(a*2)>0;
  if(mode=="fly"){const px=x+Math.cos(a)*r,pz=z+Math.sin(a)*r;m.position.set(px,Math.max(0,height(x,z))+w.alt,pz);m.rotation.y=-a;const f=t*6+ph,fl=Math.sin(f+.5*Math.sin(f))*.45;for(let i=0;i<wings.length;i++)wings[i].rotation.z=fl*wings[i].userData.side}
@@ -1155,20 +1165,23 @@ const stops=D.stops.map(([n,x,z])=>{const y=Math.max(0,height(x,z)),ring=mesh(ne
 const trexEgg=(()=>{const logStop=D.stops.find(s=>s[0].includes("Jurassic Park log"))||[null,245,-1698];
  const cx=logStop[1],cz=logStop[2],grp=new THREE.Group();grp.visible=false;scene.add(grp);
  let mixer=null,walk=null,idle=null,loaded=false,roared=false,phase=.6,roarT=0;
- const roar=()=>{if(roarT>0)return;roarT=6;tone_(140,55,.5,1.1);tone_(93,47,.45,1.3,.05);burst(320,.35,.9);burst(900,.12,.5);
+ const roar=()=>{if(roarT>0)return;roarT=6;const att=Math.max(.12,Math.min(1,1-Math.hypot(x-cx,z-cz)/240)); // distance-culled voice
+  tone_(140,55,.5*att,1.1);tone_(93,47,.45*att,1.3,.05);burst(320,.35*att,.9);burst(900,.12*att,.5);
   say("🦖 Something big is stomping around the Jurassic Park log…")};
  if(window.THREE&&THREE.GLTFLoader)new THREE.GLTFLoader().load("assets/tyrannosaurus.glb",g=>{
   const m=g.scene;m.scale.setScalar(3);m.position.y=.36;
   m.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true;o.frustumCulled=false}});
-  grp.add(m);mixer=new THREE.AnimationMixer(m);
+  grp.add(m);try{ren.compile(grp,cam,scene)}catch(e){} // precompile rex programs off the approach path
+  mixer=new THREE.AnimationMixer(m);
   for(const c of g.animations){if(/walk/i.test(c.name))walk=mixer.clipAction(c);if(/idle/i.test(c.name))idle=mixer.clipAction(c)}
   (walk||idle)?.play();loaded=true;window.__trexEgg={loaded:true,clips:g.animations.map(a=>a.name),at:[cx,cz]};
  },undefined,e=>{window.__trexEgg={loaded:false,error:String(e&&e.message||e)}});
  // tap / click the rex to make it roar
- addEventListener("pointerdown",e=>{if(!loaded||!grp.visible)return;
-  const d=Math.hypot(x-cx,z-cz);if(d>160)return;
-  const r=new THREE.Raycaster(),v=new THREE.Vector2(e.clientX/innerWidth*2-1,-(e.clientY/innerHeight)*2+1);
-  r.setFromCamera(v,cam);if(r.intersectObject(grp,true).length)roar()});
+  const ray=new THREE.Raycaster(),rv=new THREE.Vector2(); // pooled, no per-tap allocation
+  addEventListener("pointerdown",e=>{if(!loaded||!grp.visible)return;
+   const d=Math.hypot(x-cx,z-cz);if(d>160)return;
+   rv.set(e.clientX/innerWidth*2-1,-(e.clientY/innerHeight)*2+1);
+   ray.setFromCamera(rv,cam);if(ray.intersectObject(grp,true).length)roar()});
  return function trexFx(dt,t){roarT=Math.max(0,roarT-dt);if(!loaded)return;
   const fx=god?gx:x,fz=god?gz:z,dist=Math.hypot(fx-cx,fz-cz);
   grp.visible=dist<1400;if(!grp.visible)return;
@@ -1231,7 +1244,7 @@ const MO=()=>calm.matches?0:1,clamp=THREE.MathUtils.clamp;
 const spring=(k,d)=>({p:0,v:0,k,d});
 function step(s,target,dt){s.v+=((target-s.p)*s.k-s.v*s.d)*dt;s.p+=s.v*dt;return s.p}
 // audio: all synthesized, started on first touch or key
-let ac=null,master,eng1,eng2,engF,engG,roadF,roadG,noise,muted=false,stepGap=0,adt=.016;
+let ac=null,master,eng1,eng2,engF,engG,roadF,roadG,noise,muted=false,stepGap=0,adt=.016,audT=0,voices=0,voiceDrop=0;const VOICE_CAP=12; // persistent engine/road voices + capped one-shots
 try{muted=localStorage.getItem("krd-mute")=="1"}catch(e){}
 function audio(){if(ac){if(ac.state=="suspended"&&!document.hidden)ac.resume();return}const A=window.AudioContext||window.webkitAudioContext;if(!A)return;
  ac=new A();master=ac.createGain();master.gain.value=muted?0:.6;master.connect(ac.destination);
@@ -1241,9 +1254,9 @@ function audio(){if(ac){if(ac.state=="suspended"&&!document.hidden)ac.resume();r
  const s=ac.createBufferSource();s.buffer=noise;s.loop=true;roadF=F("bandpass",600);roadG=Gn();s.connect(roadF);roadF.connect(roadG);s.start()}
 addEventListener("pointerdown",audio,true);addEventListener("keydown",audio,true);
 document.addEventListener("visibilitychange",()=>{if(ac)document.hidden?ac.suspend():ac.resume()});
-function env(src,f,type,vol,len){const t=ac.currentTime,q=ac.createBiquadFilter(),g=ac.createGain();q.type=type;q.frequency.value=f;g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(Math.max(.001,vol),t+.008);g.gain.exponentialRampToValueAtTime(.0001,t+len);src.connect(q);q.connect(g);g.connect(master);src.start(t);src.stop(t+len+.02)}
+function env(src,f,type,vol,len){if(voices>=VOICE_CAP){voiceDrop++;return}voices++;src.onended=()=>voices--;const t=ac.currentTime,q=ac.createBiquadFilter(),g=ac.createGain();q.type=type;q.frequency.value=f;g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(Math.max(.001,vol),t+.008);g.gain.exponentialRampToValueAtTime(.0001,t+len);src.connect(q);q.connect(g);g.connect(master);src.start(t);src.stop(t+len+.02)}
 function burst(f,vol,len){if(!ac||muted)return;const s=ac.createBufferSource();s.buffer=noise;env(s,f,"lowpass",vol,len)}
-function tone_(f0,f1,vol,len,delay=0){if(!ac||muted)return;const t=ac.currentTime+delay,o=ac.createOscillator(),g=ac.createGain();o.frequency.setValueAtTime(f0,t);o.frequency.exponentialRampToValueAtTime(f1,t+len);g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(vol,t+.01);g.gain.exponentialRampToValueAtTime(.0001,t+len);o.connect(g);g.connect(master);o.start(t);o.stop(t+len+.02)}
+function tone_(f0,f1,vol,len,delay=0){if(!ac||muted)return;if(voices>=VOICE_CAP){voiceDrop++;return}voices++;const t=ac.currentTime+delay,o=ac.createOscillator(),g=ac.createGain();o.onended=()=>voices--;o.frequency.setValueAtTime(f0,t);o.frequency.exponentialRampToValueAtTime(f1,t+len);g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(vol,t+.01);g.gain.exponentialRampToValueAtTime(.0001,t+len);o.connect(g);g.connect(master);o.start(t);o.stop(t+len+.02)}
 function thud(power,f){const p=clamp(power,.05,1);burst(f*4,p*.7,.12+p*.2);tone_(f*1.6,f*.6,p*.8,.15+p*.2)}
 function chime(){tone_(660,660,.25,.25);tone_(880,880,.25,.3,.1);tone_(1320,1320,.2,.5,.2)}
 const muteBtn=$("mute"),muteUI=()=>{muteBtn.textContent="Sound: "+(muted?"off":"on");muteBtn.setAttribute("aria-pressed",muted)};muteUI();
@@ -1265,7 +1278,7 @@ function truck(dt,t){const m=MO(),spd=v,a=clamp((spd-lastSpd)/dt,-60,60),yaw=cla
  for(let i=0;i<wheels.length;i++){const w=wheels[i];w.rotation.x+=spd*dt/1;if(w.position.z>0)w.rotation.y+=(steer-w.rotation.y)*(1-Math.exp(-dt*10))}
  for(let i=0;i<whip.length;i++){const s=whip[i];s.j.rotation.x=step(s.x,clamp(-acc*.006-spd*.003,-.35,.35)*m,dt);s.j.rotation.z=step(s.z,clamp(yaw*spd*.004,-.35,.35)*m,dt)}
  whip.flag.rotation.y=(Math.sin(t*9)*.25+Math.sin(t*5.3)*.15)*m*(.3+Math.min(1,Math.abs(spd)/25));
- if(ac){const n=ac.currentTime,r=Math.min(1,Math.abs(spd)/45),gas=key.g||auto?1:0,f=38+r*95+gas*8;
+ if(ac&&(audT-=dt)<=0){audT=.066;const n=ac.currentTime,r=Math.min(1,Math.abs(spd)/45),gas=key.g||auto?1:0,f=38+r*95+gas*8;
   eng1.frequency.setTargetAtTime(f,n,.12);eng2.frequency.setTargetAtTime(f*.503,n,.12);engF.frequency.setTargetAtTime(220+r*900+gas*250,n,.1);engG.gain.setTargetAtTime(god?0:(.07+r*.08+gas*.05)*RIDE.eng,n,.1);
   const paved=onRoad(x,z);roadF.frequency.setTargetAtTime(paved?500+r*900:900+r*1400,n,.1);roadG.gain.setTargetAtTime(god?0:r*(paved?.12:.3)*RIDE.road,n,.1)}}
 // walkers: heading eases through turns, wind-up before a peck, gait and step sound scale with size
@@ -1329,7 +1342,7 @@ const tRep=[(nx-1)*S/45,(nz-1)*S/45],gT=repeat(ground,...tRep);
 const terrHi=new THREE.MeshStandardMaterial({vertexColors:true,...gT,envMap:env_,envMapIntensity:.25,flatShading:true,normalScale:new THREE.Vector2(1.4,1.4)}),terrLo=new THREE.MeshLambertMaterial({vertexColors:true,map:gT.map});
 terrain.receiveShadow=true;
 function worldUV(g,div){const p=g.attributes.position,u=new Float32Array(p.count*2);for(let i=0;i<p.count;i++){u[i*2]=p.getX(i)/div;u[i*2+1]=p.getZ(i)/div}g.setAttribute("uv",new THREE.BufferAttribute(u,2))}
-for(const[m,c]of roadM){worldUV(m.geometry,14);const col=m.material.color,sf=c?dirt:stone;m.material=new THREE.MeshStandardMaterial({color:col,...sf,side:THREE.DoubleSide,envMap:env_,envMapIntensity:.2,normalScale:new THREE.Vector2(.45,.45)});m.receiveShadow=true}
+for(const[m,c]of roadM){m.matrixAutoUpdate=false;m.updateMatrix();worldUV(m.geometry,14);const col=m.material.color,sf=c?dirt:stone;m.material=new THREE.MeshStandardMaterial({color:col,...sf,side:THREE.DoubleSide,envMap:env_,envMapIntensity:.2,normalScale:new THREE.Vector2(.45,.45)});m.receiveShadow=true}
 
 // ---------- route focus: rides follow their actual route; other roads fade ----------
 const routeMat=new THREE.MeshBasicMaterial({color:0xffd23f,transparent:true,opacity:.92,depthWrite:false});
@@ -1353,11 +1366,8 @@ function showRoute(){
   roadBase[ri].target=on?1:.16});
 }
 sel.addEventListener("change",showRoute);showRoute();
-(function fadeLoop(){requestAnimationFrame(fadeLoop);
- for(const r of roadBase){r.op+=(r.target-r.op)*.06;if(Math.abs(r.target-r.op)>.003||r.m.material.opacity!==r.op){r.m.material.opacity=r.op;r.m.material.depthWrite=r.op>.6}}
- if(routeMesh)routeMat.opacity=.82+.13*Math.sin(performance.now()*.003);
-})();
-{const w=repeat(wood,.12,.12);for(const m of bldM){m.material=new THREE.MeshStandardMaterial({color:m.material.color,...w,envMap:env_,envMapIntensity:.15,normalScale:new THREE.Vector2(.25,.25)});const p=m.geometry.attributes.position,c=new Float32Array(p.count*3);for(let i=0;i<p.count;i++){const k=p.getY(i)<1?.55:1;c[i*3]=c[i*3+1]=c[i*3+2]=k}m.geometry.setAttribute("color",new THREE.BufferAttribute(c,3));m.material.vertexColors=true;m.castShadow=m.receiveShadow=true}}
+// road fade runs inside the main animation loop (no second rAF)
+{const w=repeat(wood,.12,.12);for(const m of bldM){m.matrixAutoUpdate=false;m.updateMatrix();m.material=new THREE.MeshStandardMaterial({color:m.material.color,...w,envMap:env_,envMapIntensity:.15,normalScale:new THREE.Vector2(.25,.25)});const p=m.geometry.attributes.position,c=new Float32Array(p.count*3);for(let i=0;i<p.count;i++){const k=p.getY(i)<1?.55:1;c[i*3]=c[i*3+1]=c[i*3+2]=k}m.geometry.setAttribute("color",new THREE.BufferAttribute(c,3));m.material.vertexColors=true;m.castShadow=m.receiveShadow=true}}
 // rim light (Fresnel) on truck and wildlife, backlit leaves (SSS approximation)
 const sunV={value:new THREE.Vector3()};
 function inject(m,code,key){m.onBeforeCompile=s=>{s.uniforms.uSunV=sunV;s.uniforms.uTime=windU;s.uniforms.uWind=windAmp;
@@ -1403,7 +1413,7 @@ cardMat.onBeforeCompile=sh=>{sh.uniforms.uTime=windU;sh.uniforms.uWind=windAmp;s
  "outgoingLight+=diffuseColor.rgb*vec3(1.15,1.35,.5)*pow(max(dot(-normalize(vViewPosition),uSunV),0.),3.)*1.1;\n#include <opaque_fragment>")};
 cardMat.customProgramCacheKey=()=>"leafcard";
 const CANOPY={0:[3.7,1.7],1:[3.7,1.7],2:[5.6,2.7],10:[4.6,2.1],11:[4.1,1.9],12:[3.6,1.9],16:[5.1,3.1],17:[5.6,2.9],18:[5.1,2.3],19:[4.6,2.5],21:[5.1,1.7],22:[6.1,1.9]};
-let cardTotal=0;
+let cardTotal=0;const cardE=new THREE.Euler(); // pooled
 function addLeafCards(g,by){
  const per=Q1.high?14:6,cap=Q1.high?5200:2200,cards=[];
  for(const sp in by){const cn=CANOPY[sp];if(!cn)continue;
@@ -1416,7 +1426,7 @@ function addLeafCards(g,by){
   if(cards.length>=cap)break}
  if(!cards.length)return;
  const im=new THREE.InstancedMesh(cardGeo,cardMat,cards.length);
- const E=new THREE.Euler();
+ const E=cardE;
  cards.forEach(([x,y,z,sc,a],i)=>{E.set(Math.sin(a*3)*.5,a,Math.cos(a*2)*.4);
   im.setMatrixAt(i,M.compose(P3.set(x,y,z),Q.setFromEuler(E),S3.setScalar(sc)));
   im.setColorAt(i,biomeTint(C.setHSL(.26+((i*37)%10)*.006,.32,.5+((i*53)%10)*.035),cards[i][0],cards[i][2],cards[i][1],cover(cards[i][0],cards[i][2]),.3))});
@@ -1541,7 +1551,7 @@ function gfx(dt,t){
  rain.visible=wx=="shower";
  if(rain.visible){rain.position.set(cam.position.x,cam.position.y-6,cam.position.z);
   const rp=rainGeo.attributes.position;for(let i=0;i<rp.count;i++){let y=rp.getY(i)-dt*95;if(y<0)y+=90;rp.setY(i,y)}rp.needsUpdate=true}
- if((statT-=dt)<=0){statT=1;window.__krd.drawCalls=ren.info.render.calls;window.__krd.tris=ren.info.render.triangles;ren.info.reset();window.__krd.hour=+clockH.toFixed(2)}
+ if((statT-=dt)<=0){statT=1;window.__krd.drawCalls=ren.info.render.calls;window.__krd.tris=ren.info.render.triangles;ren.info.reset();window.__krd.hour=+clockH.toFixed(2);const pf=window.__krd.perf??(window.__krd.perf={});pf.voices=voices;pf.voiceDrop=voiceDrop;pf.programs=ren.info.programs?ren.info.programs.length:0}
  sun.target.position.copy(car.position);sun.position.copy(sunDir).multiplyScalar(220).add(car.position);
  sunV.value.copy(sunDir).transformDirection(cam.matrixWorldInverse);
  const br=key.b||auto&&hold>0;for(let i=0;i<2;i++)lamps[i].visible=!!br;
@@ -1586,7 +1596,23 @@ function ride(dt,t){
 sel.onchange=()=>{kind=rideFor(sel.value);RIDE=RIDES[kind];sel.blur();
  if(auto)setAuto(true);else{v=0;if(kind=="boat"){[x,z]=tours[sel.value][0];dir=Math.PI/2;sy=0;cam.position.set(x-24,14,z)}}
  say(kind=="horse"?"Saddle up.":kind=="boat"?"Aboard. Steer with the same buttons.":"Ride: "+sel.value)};
-let last=performance.now(),tick=0;
+let last=performance.now(),tick=0,mapT=0;
+// shader precompile + warm-up behind the loading sign: build near LOD cells, compile every
+// program in both scenes (incl. low-quality terrain + reflection scene), upload buffers with
+// one throwaway render, so the first drive frames don't hitch on program compiles/uploads
+{const msg=$("msg");msg.textContent="Loading the ranch\u2026";msg.hidden=false;
+ await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))); // let the loading sign paint
+ const wt=performance.now();
+ try{cam.position.set(x-Math.sin(dir)*24,sy+12,z-Math.cos(dir)*24);cam.lookAt(x,sy+4,z);
+  lod(x,z);animals(performance.now()/1000,x,z,350);
+  const comp=async(s,c)=>{if(ren.compileAsync)await ren.compileAsync(s,c);else ren.compile(s,c)};
+  await comp(scene,cam);await comp(rScene,rcam);
+  const tm=terrain.material;terrain.material=terrLo;await comp(scene,cam);terrain.material=tm;
+  ren.render(scene,cam);
+ }catch(e){/* best-effort: first frame compiles whatever is left */}
+ const pf=window.__krd.perf??(window.__krd.perf={});pf.warmMs=Math.round(performance.now()-wt);pf.programs=ren.info.programs?ren.info.programs.length:0;
+ say("Drive through the gold rings, or pick a route and turn on Auto tour. Touch any driving button to take over. Unofficial, not for navigation.");
+ last=performance.now()}
 ren.setAnimationLoop(now=>{const dt=Math.max(.001,Math.min(.05,(now-last)/1000));last=now;adt=dt;stepGap-=dt;
  if(auto){if(hold>0)hold-=dt;tk+=((hold>0?0:1)-tk)*(1-Math.exp(-dt*(hold>0?3.5:1.6)));{let step=RIDE.cruise*tk*dt;while(step>0&&auto){const[a,b]=auto.p[auto.i],d=Math.hypot(a-x,b-z);if(d<=step){x=a;z=b;step-=d;if(++auto.i>=auto.p.length){setAuto(false);say("Tour route complete.")}}else{dir+=Math.atan2(Math.sin(Math.atan2(a-x,b-z)-dir),Math.cos(Math.atan2(a-x,b-z)-dir))*Math.min(1,dt*6);x+=(a-x)/d*step;z+=(b-z)/d*step;step=0}}v=RIDE.cruise*tk}}
  else{const on=onRoad(x,z),max=RIDE.max[on?0:1];
@@ -1606,9 +1632,11 @@ ren.setAnimationLoop(now=>{const dt=Math.max(.001,Math.min(.05,(now-last)/1000))
  let next=null,nd=1e9;for(const s of stops){const d=Math.hypot(x-s.p[0],z-s.p[1]);if(!s.got&&d<22){s.got=true;s.t=0;chime();count++;if(auto)hold=2;say(count==stops.length?"All stops visited. Nice driving!":"Stamped: "+s.n)}if(!s.got&&d<nd){next=s;nd=d}}
  stopsFx(dt,now/1000,next);
  arrow.visible=!!next&&!auto;if(next){arrow.position.set(x,sy+9,z);const want=Math.atan2(next.p[0]-x,next.p[1]-z);step(aim,aim.p+Math.atan2(Math.sin(want-aim.p),Math.cos(want-aim.p)),dt);arrow.rotation.set(0,aim.p,0);arrow.position.y+=Math.sin(now*.004)*.35*MO()}
+ {const fk=1-Math.exp(-dt*3.7);for(const r of roadBase){r.op+=(r.target-r.op)*fk;if(Math.abs(r.target-r.op)>.003||r.m.material.opacity!==r.op){r.m.material.opacity=r.op;r.m.material.depthWrite=r.op>.6}}
+  if(routeMesh)routeMat.opacity=.82+.13*Math.sin(now*.003)}
  hud(next);
  if(quiet>0&&(quiet-=dt)<=0)$("msg").hidden=true;
- mc.drawImage(base,0,0);for(const s of stops)dot(s.p[0],s.p[1],s.got?"#ffffff":"#ffd23f",4);dot(x,z,"#d7261e",5);
+ if((mapT-=dt)<=0){mapT=.1;mc.drawImage(base,0,0);for(const s of stops)dot(s.p[0],s.p[1],s.got?"#ffffff":"#ffd23f",4);dot(x,z,"#d7261e",5)} // minimap 10Hz: dot moves ~2px/s at full speed
  ride(dt,now/1000);gfx(dt,now/1000);ren.render(scene,cam)});
 })();
 </script>
