@@ -719,25 +719,34 @@ const RIDGE=[0,0,1,2,2,3,4,5,6,7,7,8,22],MID=[2,10,10,10,5,6,8,17,19,18,0,22,22]
 const CELL=200,cells=new Map(),pick=a=>a[rnd()*a.length|0];
 function plant(sp,x,z,sc){const k=gk(Math.floor(x/CELL),Math.floor(z/CELL));let c=cells.get(k);if(!c)cells.set(k,c={x:(Math.floor(x/CELL)+.5)*CELL,z:(Math.floor(z/CELL)+.5)*CELL,list:[]});c.list.push([sp,x,height(x,z)-.3,z,sc,rnd()*7])}
 const chance=[0,.12,.92,.55,.035];
+// PCG-style scatter rules: slope limit per species, road exclusion buffer, min spacing, cover/elevation/moisture selection
+const slopeAt=(x,z)=>Math.hypot(height(x+10,z)-height(x-10,z),height(x,z+10)-height(x,z-10))/20;
+const SLOPE_MAX=[1.15,1.15,.95,.8,.7,.55,.6,.75,.9,.35,.7,.65,.8,.7,.8,.85,.8,.9,.9,.9,.5,.45,.95]; // palms/kalo/coastal strict, ridge tolerant
+const roadBuffer=(x,z,r)=>onRoad(x,z)||onRoad(x+r,z)||onRoad(x-r,z)||onRoad(x,z+r)||onRoad(x,z-r)||onRoad(x+r*.7,z+r*.7)||onRoad(x-r*.7,z-r*.7);
+const spaced=new Set(),spaceOK=(x,z)=>{const k=gk(Math.round(x/7),Math.round(z/7));if(spaced.has(k))return false;spaced.add(k);return true};
+const speciesFor=(c,h,x,z)=>{const wet=h<45&&c==2; // moisture proxy: low wet valleys favour hau/kukui/ulu
+ return pick(c==1?TOWN:c==3?SCRUB:c==4?OPEN:h>250?RIDGE:h>90?MID:h<6?[20,21,12]:wet?[13,10,11,2,18]:LOW)};
 for(let z0=N;z0<N+(nz-1)*S;z0+=15)for(let x0=W;x0<W+(nx-1)*S;x0+=15){const x=x0+rnd()*11,z=z0+rnd()*11,c=cover(x,z),h=height(x,z);
- if(h<1||rnd()>chance[c]||onRoad(x,z)||onRoad(x+7,z)||onRoad(x-7,z)||onRoad(x,z+7)||onRoad(x,z-7))continue;
- plant(pick(c==1?TOWN:c==3?SCRUB:c==4?OPEN:h>250?RIDGE:h>90?MID:h<6?[20,21,12]:LOW),x,z,1.3+rnd()*.7)}
+ if(h<1||rnd()>chance[c]||roadBuffer(x,z,10))continue;
+ const sp=speciesFor(c,h,x,z);if(slopeAt(x,z)>SLOPE_MAX[sp]||!spaceOK(x,z))continue;
+ plant(sp,x,z,1.3+rnd()*.7)}
 for(const[x,z]of kalo)for(let i=0;i<40;i++)plant(9,x+(i%8)*6-22,z+(i/8|0)*6-12,1.6);
 // second, denser pass offset from the first: mid/far canopy layer (cheap geometry, instanced)
 const extra=[];const chance2=[0,.08,.9,.45,.025];
-const slopeAt=(x,z)=>Math.hypot(height(x+10,z)-height(x-10,z),height(x,z+10)-height(x,z-10))/20;
 function plantExtra(sp,x,z,sc){const k=gk(Math.floor(x/CELL),Math.floor(z/CELL));let c=cells.get(k);
  if(!c)cells.set(k,c={x:(Math.floor(x/CELL)+.5)*CELL,z:(Math.floor(z/CELL)+.5)*CELL,list:[]});
  (c.extra??=[]).push([sp,x,height(x,z)-.3,z,sc,rnd()*7]);extra.push(c.extra[c.extra.length-1])}
 for(let z0=N+7;z0<N+(nz-1)*S;z0+=15)for(let x0=W+7;x0<W+(nx-1)*S;x0+=15){const x=x0+rnd()*11,z=z0+rnd()*11,c=cover(x,z),h=height(x,z);
- if(h<1||rnd()>chance2[c]||slopeAt(x,z)>1.25||onRoad(x,z)||onRoad(x+6,z)||onRoad(x-6,z)||onRoad(x,z+6)||onRoad(x,z-6))continue;
- plantExtra(pick(c==1?TOWN:c==3?SCRUB:c==4?OPEN:h>250?RIDGE:h>90?MID:h<6?[20,21,12,22]:LOW),x,z,1.15+rnd()*.85)}
+ if(h<1||rnd()>chance2[c]||roadBuffer(x,z,9))continue;
+ const sp2=speciesFor(c,h,x,z);if(slopeAt(x,z)>SLOPE_MAX[sp2]+.15)continue;
+ plantExtra(sp2,x,z,1.15+rnd()*.85)}
 // grove clusters hugging roads and coast so the drive itself feels forested
 {const rp=roads.filter(r=>r[1]).flatMap(r=>r[2]);
  for(let gI=0;gI<420;gI++){const[a,b]=pick(rp),ga=rnd()*7,gd=22+rnd()*75,cx=a+Math.cos(ga)*gd,cz=b+Math.sin(ga)*gd;
   for(let i=0;i<16;i++){const x=cx+(rnd()+rnd()-1)*26,z=cz+(rnd()+rnd()-1)*26,h=height(x,z),c=cover(x,z);
-   if(h<1||!c||onRoad(x,z)||slopeAt(x,z)>1.1)continue;
-   plantExtra(pick(h>90?MID:LOW),x,z,1.2+rnd()*.9)}}}
+   if(h<1||!c||roadBuffer(x,z,8))continue;
+   const gsp=pick(h>90?MID:LOW);if(slopeAt(x,z)>SLOPE_MAX[gsp]+.1||!spaceOK(x,z))continue;
+   plantExtra(gsp,x,z,1.2+rnd()*.9)}}}
 const pmat=new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide}),M=new THREE.Matrix4(),Q=new THREE.Quaternion(),P3=new THREE.Vector3(),S3=new THREE.Vector3(),Y=new THREE.Vector3(0,1,0);
 const put=(im,i,x,y,z,sc,r)=>im.setMatrixAt(i,M.compose(P3.set(x,y,z),Q.setFromAxisAngle(Y,r),S3.setScalar(sc)));
 const farGeo=(()=>{const g=new THREE.IcosahedronGeometry(3.4,1),p=g.attributes.position;
@@ -797,7 +806,7 @@ const windU={value:0},windAmp={value:1};
    transformed.z+=cos(uTime*1.6+gph*1.3)*gust*uWind*transformed.y*transformed.y*.1;`)};
  gm.customProgramCacheKey=()=>"grass";
  const byCell=new Map(),rp3=roads.filter(r=>r[1]).flatMap(r=>r[2]);
- const addGrass=(x,z,tall)=>{const h=height(x,z);if(h<.5||onRoad(x,z)||slopeAt(x,z)>.95)return;
+ const addGrass=(x,z,tall)=>{const h=height(x,z),cv=cover(x,z);if(h<.5||!cv||onRoad(x,z)||slopeAt(x,z)>.95||(cv==1&&rnd()<.6)||(cv==3&&rnd()<.3))return;
   const k=gk(Math.floor(x/CELL),Math.floor(z/CELL));let a=byCell.get(k);if(!a)byCell.set(k,a=[]);
   a.push([x,h-.05,z,(tall?2.9:1.7)+rnd()*(tall?1.4:1.1),rnd()*7]);grassCount++};
  for(const[a,b]of rp3)for(let i=0;i<30;i++){const ang=rnd()*7,d=8.5+Math.pow(rnd(),1.5)*46;
@@ -817,9 +826,29 @@ function lod(x,z,reach=Q1.high?430:270,far=3000){for(const c of cells.values()){
  const gr=Q1.high?300:170;for(const f of grassChunks){const d=Math.hypot(f.userData.x-x,f.userData.z-z);f.visible=d<gr}}
 // ---------- animals ----------
 const ANIMAL={cow:["#5a3a28",1],pied:["#f2efe6",1],sheep:["#e8e1d2",.6],pig:["#8d6a62",.55],hen:["#c8702e",.28]};
-for(const[t,cx,cz,n]of herds){if(t=="pig"||t=="hen")continue;const[color,sc]=ANIMAL[t];for(let i=0;i<n;i++){const x=cx+rnd()*44-22,z=cz+rnd()*44-22;if(onRoad(x,z)||height(x,z)<1)continue;const a=new THREE.Group(),b=(w,h,d,c,px,py,pz)=>mesh(new THREE.BoxGeometry(w,h,d),c,px,py,pz,a);
- b(1.4,1.3,2.6,color,0,1.6,0);b(.8,.8,.9,t=="pied"?"#222222":color,0,2.3,1.6);if(t=="pied")b(1.45,.8,1,"#222222",0,1.8,-.3);for(const px of[-.45,.45])for(const pz of[-.9,.9])b(.28,1,.28,"#2e241c",px,.5,pz);
- a.scale.setScalar(sc*1.3);a.position.set(x,height(x,z),z);a.rotation.y=rnd()*7;scene.add(a)}}
+{ // crowd optimisation: herds = 1 instanced draw call per type, vertex-shader graze/head-bob (VAT-equivalent), no shadow casting
+ const herdMat=new THREE.MeshLambertMaterial({vertexColors:true});
+ herdMat.onBeforeCompile=sh=>{sh.uniforms.uTime=windU;
+  sh.vertexShader="uniform float uTime;\n"+sh.vertexShader.replace("#include <begin_vertex>",
+  `#include <begin_vertex>
+   float hph=float(gl_InstanceID)*2.399;
+   float graze=smoothstep(.2,.9,sin(uTime*.35+hph))*.85; // slow graze cycle, per-animal phase
+   float headM=smoothstep(1.1,1.9,position.z)*smoothstep(1.7,2.2,position.y);
+   transformed.y-=graze*headM*1.05;transformed.z+=graze*headM*.35;
+   transformed.y+=sin(uTime*1.7+hph*3.)*.012*smoothstep(.8,2.2,position.y); // breathing`)};
+ herdMat.customProgramCacheKey=()=>"herd";
+ const byType={};
+ for(const[t,cx,cz,n]of herds){if(t=="pig"||t=="hen")continue;for(let i=0;i<n;i++){const x=cx+rnd()*44-22,z=cz+rnd()*44-22;
+  if(onRoad(x,z)||height(x,z)<1)continue;(byType[t]??=[]).push([x,height(x,z),z,ANIMAL[t][1]*1.3*(0.9+rnd()*.25),rnd()*7])}}
+ for(const t in byType){const[color]=ANIMAL[t],parts=[];
+  const bx=(w,h,d,c,px,py,pz)=>{const g=new THREE.BoxGeometry(w,h,d);g.translate(px,py,pz);parts.push(paint(g,new THREE.Color(c).getHex(),0))};
+  bx(1.4,1.3,2.6,color,0,1.6,0);bx(.8,.8,.9,t=="pied"?"#222222":color,0,2.3,1.6);
+  if(t=="pied")bx(1.45,.8,1,"#222222",0,1.8,-.3);
+  for(const px of[-.45,.45])for(const pz of[-.9,.9])bx(.28,1,.28,"#2e241c",px,.5,pz);
+  const list=byType[t],im=new THREE.InstancedMesh(mergeGeometries(parts,false),herdMat,list.length);
+  list.forEach(([x,y,z,sc,r],i)=>put(im,i,x,y,z,sc,r));
+  im.computeBoundingSphere();im.castShadow=false;im.receiveShadow=false;scene.add(im);
+  if(window.__krd)(window.__krd.herds??={})[t]=list.length}}
 // ---------- wildlife from the flora and fauna file ----------
 const Z_=(()=>{// Every animal faces +Z. Parts are [radius, position, stretch, color].
 const solid = (list) => mergeGeometries(list.map(([r, p, sc, c]) => blob(r, p, sc, c, 0)), false);
@@ -1004,7 +1033,13 @@ for(const[t,cx,cz,n]of herds)if(t=="pig"||t=="hen")for(let i=0;i<n;i++)addWild(t
 const pond=D.stops.find(s=>s[0].includes("Fishpond")),isle=D.stops.find(s=>s[0].includes("Sugar"));
 function shore(make,n,sc,mode,c){for(let i=0,t=0;i<n&&t<9000;t++){const x=c[1]+rnd()*900-450,z=c[2]+rnd()*900-450,h=height(x,z);if(mode=="swim"?h>-4:!(h>-4&&h<3)||onRoad(x,z))continue;addWild(make,x,z,sc,mode);i++}}
 shore(Z_.aeo,18,4,"wade",pond);shore(Z_.alae,14,4,"wade",pond);shore(Z_.auku,10,4,"wade",pond);shore(Z_.honu,14,4,"swim",pond);shore(Z_.honu,8,4,"swim",isle);
-function animals(t,fx,fz,range){const k=1-Math.exp(-adt*6);for(const w of wild){const{m,x,z,mode,ph,r}=w,show=Math.hypot(x-fx,z-fz)<range;m.visible=show;if(!show)continue;
+let animScan=0,animFrame=0;const animNear=[];
+function animals(t,fx,fz,range){animFrame++;
+ if(t-animScan>.33){animScan=t;animNear.length=0; // 3Hz scan: visibility + nearest-10 detailed tier
+  for(const w of wild){w.d=Math.hypot(w.x-fx,w.z-fz);w.m.visible=w.d<range;if(w.m.visible)animNear.push(w)}
+  animNear.sort((a,b)=>a.d-b.d);animNear.forEach((w,i)=>w.detail=i<10||w.d<90)}
+ for(const w of wild){const{m,x,z,mode,ph,r}=w;if(!m.visible)continue;
+  if(!w.detail&&(animFrame+w.ph*10|0)%3)continue; // far tier updates 1/3 frames, glide via time-based paths
  const{wings,head}=m.userData,a=t*(mode=="fly"?.25:mode=="swim"?.15:.35)+ph,moving=Math.sin(a*2)>0;
  if(mode=="fly"){const px=x+Math.cos(a)*r,pz=z+Math.sin(a)*r;m.position.set(px,Math.max(0,height(x,z))+w.alt,pz);m.rotation.y=-a;const f=t*6+ph,fl=Math.sin(f+.5*Math.sin(f))*.45;for(let i=0;i<wings.length;i++)wings[i].rotation.z=fl*wings[i].userData.side}
  else if(mode=="swim"){m.position.set(x+Math.cos(a)*r,-.6,z+Math.sin(a)*r);m.rotation.y=-a;const fl=Math.sin(t*2+.5*Math.sin(t*2))*.35;for(let i=0;i<wings.length;i++)wings[i].rotation.z=fl*wings[i].userData.side}
