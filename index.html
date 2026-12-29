@@ -1586,5 +1586,20 @@ document.body.appendChild(wrap);var sel=wrap.querySelector('select');sel.value=c
 function apply(v){cur=v;if(v==='original')document.documentElement.removeAttribute('data-ktheme');else document.documentElement.setAttribute('data-ktheme',v);try{localStorage.setItem(KEY,v)}catch(e){}}
 sel.addEventListener('change',function(){apply(sel.value)});apply(cur);})();
 </script>
+
+<style id="open-ui">
+#menuBtn{position:fixed;top:calc(64px + env(safe-area-inset-top,0px));left:10px;z-index:9999;width:44px;height:44px;border-radius:50%;border:1px solid rgba(255,255,255,.35);background:rgba(20,30,25,.55);color:#fff;font-size:20px;line-height:1;cursor:pointer;backdrop-filter:blur(4px)}
+@media (max-width:700px){
+ body:not(.ui-open) #bar,body:not(.ui-open) #ktheme-picker,body:not(.ui-open) .ktheme-picker,body:not(.ui-open) #todbar,body:not(.ui-open) #weatherbar{display:none!important}
+ body:not(.ui-open) #hud{max-width:46vw;padding:6px 9px;font-size:12px;opacity:.92}
+ body.ui-open #bar{max-height:62vh;overflow:auto}
+ #bar select,#bar button{min-height:44px}
+ #steps{bottom:calc(10px + env(safe-area-inset-bottom,0px))!important;flex-wrap:wrap;justify-content:center;max-width:96vw}
+ body:not(.ui-open) #hud .zones,body:not(.ui-open) #hud p{display:none!important}
+}
+@media (min-width:701px){#menuBtn{display:none}}
+</style>
+<button id="menuBtn" aria-label="Toggle options" aria-expanded="false">☰</button>
+<script>document.getElementById('menuBtn').onclick=function(){var o=document.body.classList.toggle('ui-open');this.setAttribute('aria-expanded',o);this.textContent=o?'✕':'☰'};</script>
 </body>
 </html>
