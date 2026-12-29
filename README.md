@@ -1,6 +1,6 @@
 # Kualoa Ranch Drive
 
-![Kualoa Ranch Drive](assets/cover.jpg)
+![Kualoa Ranch Drive](assets/cover.svg)
 
 
 A drivable 3D tour of Kualoa Ranch built on real map data.
