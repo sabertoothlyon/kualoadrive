@@ -1116,6 +1116,33 @@ const terrHi=new THREE.MeshStandardMaterial({vertexColors:true,...gT,envMap:env_
 terrain.receiveShadow=true;
 function worldUV(g,div){const p=g.attributes.position,u=new Float32Array(p.count*2);for(let i=0;i<p.count;i++){u[i*2]=p.getX(i)/div;u[i*2+1]=p.getZ(i)/div}g.setAttribute("uv",new THREE.BufferAttribute(u,2))}
 for(const[m,c]of roadM){worldUV(m.geometry,14);const col=m.material.color,sf=c?dirt:stone;m.material=new THREE.MeshStandardMaterial({color:col,...sf,side:THREE.DoubleSide,envMap:env_,envMapIntensity:.2,normalScale:new THREE.Vector2(.45,.45)});m.receiveShadow=true}
+
+// ---------- route focus: rides follow their actual route; other roads fade ----------
+const routeMat=new THREE.MeshBasicMaterial({color:0xffd23f,transparent:true,opacity:.92,depthWrite:false});
+let routeMesh=null,routeTarget=1;
+const roadBase=roadM.map(([m])=>({m,op:1,target:1,col:m.material.color.clone()}));
+for(const r of roadBase){r.m.material.transparent=true}
+function segDist(px,pz,a,b){const vx=b[0]-a[0],vz=b[1]-a[1],L=vx*vx+vz*vz||1;let t=((px-a[0])*vx+(pz-a[1])*vz)/L;t=Math.max(0,Math.min(1,t));return Math.hypot(px-(a[0]+vx*t),pz-(a[1]+vz*t))}
+function showRoute(){
+ const p=tours[sel.value];if(!p)return;
+ // ribbon exactly along the tour polyline (which lies on the road network; boat legs on water)
+ const v=[],ix=[],W2=3.2;
+ for(let i=1;i<p.length;i++){const[a,b]=p[i-1],[e,d]=p[i],l=Math.hypot(e-a,d-b)||1,ox=-(d-b)/l*W2,oz=(e-a)/l*W2,n=Math.max(1,Math.ceil(l/10));
+  for(let k=0;k<n;k++){const o=v.length/3;for(const t of[k/n,(k+1)/n])for(const sg of[1,-1]){const x=a+(e-a)*t+ox*sg,z=b+(d-b)*t+oz*sg;v.push(x,Math.max(0,height(x,z))+1.35,z)}ix.push(o,o+1,o+2,o+1,o+3,o+2)}}
+ const g=new THREE.BufferGeometry();g.setAttribute("position",new THREE.Float32BufferAttribute(v,3));g.setIndex(ix);
+ if(routeMesh){routeMesh.geometry.dispose();routeMesh.geometry=g}else{routeMesh=new THREE.Mesh(g,routeMat);routeMesh.renderOrder=5;scene.add(routeMesh)}
+ // fade roads that are not part of this route: a road counts as on-route if any of its points
+ // lies within 14 m of the route polyline (sampled); others drop to a faint trace.
+ const sample=p.filter((_,i)=>i%2==0);
+ roadM.forEach(([m],ri)=>{const rp=roads[ri][2];let on=false;
+  for(const q of rp){for(let i=1;i<sample.length;i++){if(segDist(q[0],q[1],sample[i-1],sample[i])<14){on=true;break}}if(on)break}
+  roadBase[ri].target=on?1:.16});
+}
+sel.addEventListener("change",showRoute);showRoute();
+(function fadeLoop(){requestAnimationFrame(fadeLoop);
+ for(const r of roadBase){r.op+=(r.target-r.op)*.06;if(Math.abs(r.target-r.op)>.003||r.m.material.opacity!==r.op){r.m.material.opacity=r.op;r.m.material.depthWrite=r.op>.6}}
+ if(routeMesh)routeMat.opacity=.82+.13*Math.sin(performance.now()*.003);
+})();
 {const w=repeat(wood,.12,.12);for(const m of bldM){m.material=new THREE.MeshStandardMaterial({color:m.material.color,...w,envMap:env_,envMapIntensity:.15,normalScale:new THREE.Vector2(.25,.25)});const p=m.geometry.attributes.position,c=new Float32Array(p.count*3);for(let i=0;i<p.count;i++){const k=p.getY(i)<1?.55:1;c[i*3]=c[i*3+1]=c[i*3+2]=k}m.geometry.setAttribute("color",new THREE.BufferAttribute(c,3));m.material.vertexColors=true;m.castShadow=m.receiveShadow=true}}
 // rim light (Fresnel) on truck and wildlife, backlit leaves (SSS approximation)
 const sunV={value:new THREE.Vector3()};
