@@ -66,7 +66,10 @@ const PH=new Uint8Array(await unz("H4sIAAAAAAAC/8y9R69t6ZYltLw325vjrgnzXr1K80hDC
 const $=id=>document.getElementById(id);
 if(!window.THREE){$("msg").textContent="The 3D engine didn’t load. Check your connection and reload.";throw 0}
 function mergeGeometries(list){const g=list.map(a=>a.index?a.toNonIndexed():a),out=new THREE.BufferGeometry();
- for(const n of["position","normal","color"]){const arr=new Float32Array(g.reduce((s,a)=>s+a.attributes.position.count,0)*3);let o=0;for(const a of g){arr.set(a.attributes[n].array,o);o+=a.attributes.position.count*3}out.setAttribute(n,new THREE.BufferAttribute(arr,3))}return out}
+ for(const n of["position","normal","color"]){const arr=new Float32Array(g.reduce((s,a)=>s+a.attributes.position.count,0)*3);let o=0;for(const a of g){arr.set(a.attributes[n].array,o);o+=a.attributes.position.count*3}out.setAttribute(n,new THREE.BufferAttribute(arr,3))}
+ const pp=out.attributes.position,uv=new Float32Array(pp.count*2); // continuous bark UV: around-ish x/z, along height
+ for(let i=0;i<pp.count;i++){uv[i*2]=(pp.getX(i)+pp.getZ(i))*.55;uv[i*2+1]=pp.getY(i)*.55}
+ out.setAttribute("uv",new THREE.BufferAttribute(uv,2));return out}
 const TAU = Math.PI * 2;
 
 // ---------- Shared helpers ----------
@@ -110,14 +113,48 @@ function buildArchedFrond(length, width, archAngle, hexColor) {
 }
 
 // Tube along a curve, for bent trunks, roots and vines
+// tree-upgrade v2: spline tube with natural taper, flared junction/root base,
+// noise-displaced bark ridges (radial segments up from 5 to 7 on near tier)
 function tube(points, radius, color, segments = 10) {
   const curve = new THREE.CatmullRomCurve3(points.map((p) => new THREE.Vector3(...p)));
-  return paint(new THREE.TubeGeometry(curve, segments, radius, 5, false), color, 0.08);
+  const RAD = 7, pos = [], idx = [], frames = curve.computeFrenetFrames(segments, false);
+  for (let i = 0; i <= segments; i++) {
+    const t = i / segments, c = curve.getPointAt(t);
+    const taper = 1 - 0.55 * t;                                   // natural tapering
+    const flare = 1 + 0.85 * Math.exp(-t * 7);                    // seamless junction / root flare
+    for (let j = 0; j <= RAD; j++) {
+      const a = (j / RAD) * TAU, nx = Math.cos(a), nz = Math.sin(a);
+      const ridge = 1 + 0.16 * Math.sin(a * 5 + t * 9 + radius * 40) + 0.09 * Math.sin(a * 9 - t * 17); // bark ridges
+      const r = radius * taper * flare * ridge;
+      const off = new THREE.Vector3().addScaledVector(frames.normals[i], nx * r).addScaledVector(frames.binormals[i], nz * r);
+      pos.push(c.x + off.x, c.y + off.y, c.z + off.z);
+    }
+  }
+  for (let i = 0; i < segments; i++) for (let j = 0; j < RAD; j++) {
+    const a = i * (RAD + 1) + j, b = a + RAD + 1; idx.push(a, b, a + 1, b, b + 1, a + 1);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx);
+  return paint(g, color, 0.1);
 }
 function blob(r, pos, scale, color, detail = 1) {
   const g = new THREE.IcosahedronGeometry(r, detail);
+  const p = g.attributes.position; // noise-displace canopy surface, break the perfect blob
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i), l = Math.hypot(x, y, z) || 1;
+    const k = 1 + 0.13 * Math.sin(x * 4.1 + y * 3.3) * Math.cos(z * 3.7 - y * 2.1);
+    p.setXYZ(i, x * k, y * k, z * k);
+  }
   g.scale(...scale); g.translate(...pos);
-  return paint(g, color, 0.07);
+  const out = paint(g, color, 0.07);
+  // canopy normals: transfer from invisible outer sphere so light wraps the whole crown
+  const pp = out.attributes.position, nn = out.attributes.normal;
+  for (let i = 0; i < pp.count; i++) {
+    const dx = (pp.getX(i) - pos[0]) / scale[0], dy = (pp.getY(i) - pos[1]) / scale[1], dz = (pp.getZ(i) - pos[2]) / scale[2];
+    const l = Math.hypot(dx, dy, dz) || 1;
+    nn.setXYZ(i, dx / l, dy / l, dz / l);
+  }
+  return out;
 }
 
 // ---------- 1. Native ridge and canopy ----------
@@ -703,7 +740,12 @@ for(let z0=N+7;z0<N+(nz-1)*S;z0+=15)for(let x0=W+7;x0<W+(nx-1)*S;x0+=15){const x
    plantExtra(pick(h>90?MID:LOW),x,z,1.2+rnd()*.9)}}}
 const pmat=new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide}),M=new THREE.Matrix4(),Q=new THREE.Quaternion(),P3=new THREE.Vector3(),S3=new THREE.Vector3(),Y=new THREE.Vector3(0,1,0);
 const put=(im,i,x,y,z,sc,r)=>im.setMatrixAt(i,M.compose(P3.set(x,y,z),Q.setFromAxisAngle(Y,r),S3.setScalar(sc)));
-const farGeo=new THREE.IcosahedronGeometry(3.4,0).scale(1.55,1.02,1.55).translate(0,4.1,0),farMat=new THREE.MeshLambertMaterial({color:0xffffff,flatShading:true}),FAR=["#566e45","#566e45","#5d7549","#4b733e","#6a8a45","#467a34","#3d6b2e","#7a9440","#4f7838","#4a7a4a","#94a88e","#3b6e35","#528042","#3b8234","#6a3a40","#74b450","#365932","#749e48","#2c572b","#3b6e32","#6a9a38","#6d8a38","#4f7440"];
+const farGeo=(()=>{const g=new THREE.IcosahedronGeometry(3.4,1),p=g.attributes.position;
+ for(let i=0;i<p.count;i++){const x=p.getX(i),y=p.getY(i),z=p.getZ(i),k=1+.14*Math.sin(x*1.9+y*1.4)*Math.cos(z*1.7-y);p.setXYZ(i,x*k,y*k,z*k)}
+ g.scale(1.55,1.02,1.55);g.translate(0,4.1,0);
+ const nn=g.attributes.normal,pp=g.attributes.position; // sphere-transferred canopy normals (mid/far tier)
+ for(let i=0;i<pp.count;i++){const dx=pp.getX(i)/1.55,dy=(pp.getY(i)-4.1)/1.02,dz=pp.getZ(i)/1.55,l=Math.hypot(dx,dy,dz)||1;nn.setXYZ(i,dx/l,dy/l,dz/l)}
+ return g})(),farMat=new THREE.MeshLambertMaterial({color:0xffffff}),FAR=["#566e45","#566e45","#5d7549","#4b733e","#6a8a45","#467a34","#3d6b2e","#7a9440","#4f7838","#4a7a4a","#94a88e","#3b6e35","#528042","#3b8234","#6a3a40","#74b450","#365932","#749e48","#2c572b","#3b6e32","#6a9a38","#6d8a38","#4f7440"];
 const CH=400,farChunks=[];
 {const byChunk=new Map();
  const addFar=list=>{for(const p of list){const k=gk(Math.floor(p[1]/CH),Math.floor(p[3]/CH));let a=byChunk.get(k);if(!a)byChunk.set(k,a=[]);a.push(p)}};
@@ -1157,11 +1199,58 @@ function inject(m,code,key){m.onBeforeCompile=s=>{s.uniforms.uSunV=sunV;s.unifor
 const RIM="outgoingLight+=vec3(.55,.75,1.)*pow(1.-abs(dot(normal,normalize(vViewPosition))),4.)*.3;";
 car.traverse(o=>{if(!o.isMesh)return;const tyre=o.geometry.type=="CylinderGeometry";o.material=new THREE.MeshStandardMaterial({color:o.material.color,roughness:tyre?.95:.55,metalness:0,side:THREE.DoubleSide,envMap:env_,envMapIntensity:.2});inject(o.material,RIM,"rim");o.castShadow=true});
 if(wild.length){let am;wild[0].m.traverse(o=>{if(o.isMesh)am=o.material});inject(am,RIM,"rim")}
+pmat.normalMap=wood.normalMap;pmat.normalScale=new THREE.Vector2(.55,.55);pmat.needsUpdate=true; // bark micro-detail, continuous UV
 inject(pmat,"outgoingLight+=diffuseColor.rgb*vec3(1.1,1.3,.5)*pow(max(dot(-normalize(vViewPosition),uSunV),0.),3.)*.9;","sss");
 // contact darkening under truck and near plants
 const blobTex=canvasTex(64,64,(i,d,o)=>{const r=Math.hypot((i&63)-31.5,(i>>6)-31.5)/32;d[o]=d[o+1]=d[o+2]=255*clamp(1-r,0,1)*.9});
 const blobMat=new THREE.MeshBasicMaterial({color:0,alphaMap:blobTex,transparent:true,opacity:.55,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-4}),blobGeo=new THREE.PlaneGeometry(1,1).rotateX(-Math.PI/2);
 const shade=new THREE.Mesh(blobGeo,blobMat);shade.position.y=-.6;car.add(shade);
+
+// tree-upgrade v2: alpha-clipped leaf cards, near tier only (instanced, sphere normals, wind+SSS)
+const leafTex=(()=>{const cv=document.createElement("canvas");cv.width=cv.height=128;const x=cv.getContext("2d");
+ let sd=31;const rr=()=>(sd=sd*16807%2147483647)/2147483647;
+ for(let i=0;i<150;i++){const a=rr()*7,d=Math.pow(rr(),.6)*52,cx=64+Math.cos(a)*d,cy=64+Math.sin(a)*d*.82;
+  x.save();x.translate(cx,cy);x.rotate(rr()*7);x.fillStyle=`hsl(${95+rr()*35},${38+rr()*30}%,${24+rr()*26}%)`;
+  x.beginPath();x.ellipse(0,0,4+rr()*7,2+rr()*3.4,0,0,7);x.fill();x.restore()}
+ const t=new THREE.CanvasTexture(cv);t.colorSpace=THREE.SRGBColorSpace;return t})();
+const cardGeo=(()=>{const g=new THREE.PlaneGeometry(1.9,1.9,3,2),p=g.attributes.position;
+ for(let i=0;i<p.count;i++){const x=p.getX(i),y=p.getY(i);p.setZ(i,-(x*x)*.22+Math.abs(y)*.06)} // curved quad
+ g.computeVertexNormals();
+ const nn=g.attributes.normal; // sphere-transferred normals: light wraps the crown
+ for(let i=0;i<p.count;i++){const v=new THREE.Vector3(p.getX(i)*.55,p.getY(i)*.55,1).normalize();nn.setXYZ(i,v.x,v.y,v.z)}
+ return g})();
+const cardMat=new THREE.MeshLambertMaterial({map:leafTex,alphaTest:.42,side:THREE.DoubleSide});
+cardMat.onBeforeCompile=sh=>{sh.uniforms.uTime=windU;sh.uniforms.uWind=windAmp;sh.uniforms.uSunV=sunV;
+ sh.vertexShader="uniform float uTime;uniform float uWind;\n"+sh.vertexShader.replace("#include <begin_vertex>",
+ `#include <begin_vertex>
+  float cph=float(gl_InstanceID)*1.618;
+  float cmask=smoothstep(-.9,.9,position.y)*.7+.3; // tips move, card base steadier
+  transformed.x+=sin(uTime*1.7+cph)*cmask*.14*uWind;
+  transformed.z+=cos(uTime*1.3+cph*1.31)*cmask*.09*uWind;`);
+ sh.fragmentShader="uniform vec3 uSunV;\n"+sh.fragmentShader.replace("#include <opaque_fragment>",
+ "outgoingLight+=diffuseColor.rgb*vec3(1.15,1.35,.5)*pow(max(dot(-normalize(vViewPosition),uSunV),0.),3.)*1.1;\n#include <opaque_fragment>")};
+cardMat.customProgramCacheKey=()=>"leafcard";
+const CANOPY={0:[3.7,1.7],1:[3.7,1.7],2:[5.6,2.7],10:[4.6,2.1],11:[4.1,1.9],12:[3.6,1.9],16:[5.1,3.1],17:[5.6,2.9],18:[5.1,2.3],19:[4.6,2.5],21:[5.1,1.7],22:[6.1,1.9]};
+let cardTotal=0;
+function addLeafCards(g,by){
+ const per=Q1.high?14:6,cap=Q1.high?5200:2200,cards=[];
+ for(const sp in by){const cn=CANOPY[sp];if(!cn)continue;
+  for(const[,x,y,z,sc,r]of by[sp]){let sd=Math.abs(Math.sin(x*12.9898+z*78.233))*43758.5453;sd=sd-Math.floor(sd);
+   for(let i=0;i<per;i++){sd=(sd*16807)%1;const a=sd*7+r;sd=(sd*16807+0.13)%1;const el=(sd-.32)*1.5;sd=(sd*16807+0.29)%1;
+    const rad=cn[1]*sc*(.55+sd*.5);
+    cards.push([x+Math.cos(a)*Math.cos(el)*rad,y+cn[0]*sc+Math.sin(el)*rad*.62,z+Math.sin(a)*Math.cos(el)*rad,sc*(1.15+sd*.7),a]);
+    if(cards.length>=cap)break}
+   if(cards.length>=cap)break}
+  if(cards.length>=cap)break}
+ if(!cards.length)return;
+ const im=new THREE.InstancedMesh(cardGeo,cardMat,cards.length);
+ const E=new THREE.Euler();
+ cards.forEach(([x,y,z,sc,a],i)=>{E.set(Math.sin(a*3)*.5,a,Math.cos(a*2)*.4);
+  im.setMatrixAt(i,M.compose(P3.set(x,y,z),Q.setFromEuler(E),S3.setScalar(sc)));
+  im.setColorAt(i,C.setHSL(.26+((i*37)%10)*.006,.32,.5+((i*53)%10)*.035))});
+ im.computeBoundingSphere();im.castShadow=false;g.add(im);cardTotal+=cards.length;
+ if(window.__krd)window.__krd.leafCards=cardTotal;
+}
 function dressCell(g,by,c){let n=0;for(const sp in by)n+=by[sp].length;const ex=c&&c.extra?c.extra:[];
  const im=new THREE.InstancedMesh(blobGeo,blobMat,n+ex.length);let i=0;
  for(const sp in by)for(const[,x,y,z,sc]of by[sp])put(im,i++,x,y+.55,z,sc*3,0);
@@ -1169,7 +1258,7 @@ function dressCell(g,by,c){let n=0;for(const sp in by)n+=by[sp].length;const ex=
  for(const m of g.children)m.castShadow=true;im.computeBoundingSphere();g.add(im);
  if(ex.length){const mid=new THREE.InstancedMesh(farGeo,farMat,ex.length);
   ex.forEach(([sp,x,y,z,sc,r],j)=>{put(mid,j,x,y,z,sc*.6,r);mid.setColorAt(j,C.set(FAR[sp]).multiplyScalar(.85+rnd()*.3))});
-  mid.computeBoundingSphere();mid.castShadow=true;g.add(mid)}}
+  mid.computeBoundingSphere();mid.castShadow=true;g.add(mid)}addLeafCards(g,by)}
 // emissive glow (approximation: sprites, not a bloom pass): brake lamps
 const lamps=[-1.7,1.7].map(px=>{mesh(new THREE.BoxGeometry(.7,.4,.15),"#661a10",px,2.7,-4.05,body);const s=new THREE.Sprite(new THREE.SpriteMaterial({map:glowTex,color:0xff2a10,blending:THREE.AdditiveBlending,depthWrite:false}));s.position.set(px,2.7,-4.2);s.scale.set(3,3,1);body.add(s);return s});
 // planar reflection: separate light scene (coarse terrain and sky only) so no program switching
