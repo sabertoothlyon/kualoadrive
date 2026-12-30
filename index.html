@@ -938,6 +938,15 @@ const ANIMAL={cow:["#5a3a28",1],pied:["#f2efe6",1],sheep:["#e8e1d2",.6],pig:["#8
    float graze=smoothstep(.2,.9,sin(uTime*.35+hph))*.85; // slow graze cycle, per-animal phase
    float headM=smoothstep(1.1,1.9,position.z)*smoothstep(1.7,2.2,position.y);
    transformed.y-=graze*headM*1.05;transformed.z+=graze*headM*.35;
+   // counter-rotation: hips counter-pitch up as the head drops to graze,
+   // weight shifts side to side on a lagged phase (overlapping action)
+   float hipM=smoothstep(-.4,-1.3,position.z)*smoothstep(.9,1.9,position.y);
+   transformed.y+=graze*hipM*.16;
+   transformed.x+=sin(uTime*.35+hph-1.3)*.05*smoothstep(.9,2.2,position.y);
+   // tail/rump sway trails the graze cycle (kinetic-chain phase lag)
+   transformed.x+=sin(uTime*1.9+hph*2.-2.1)*.07*hipM;
+   // head sweeps side to side while grazing, lagging the drop
+   transformed.x+=sin(uTime*.9+hph-1.6)*.13*headM*graze;
    transformed.y+=sin(uTime*1.7+hph*3.)*.012*smoothstep(.8,2.2,position.y); // breathing`)};
  herdMat.customProgramCacheKey=()=>"herd";
  const byType={};
@@ -1124,7 +1133,7 @@ function gecko() {
 
 return{iwa,koae,manu,pueo,bat,aeo,alae,auku,kolea,honu,apapane,elepaio,cardinal,mynah,moa,puaa,mongoose,gecko}})();
 const wild=[];
-function addWild(make,x,z,sc,mode){const m=make();m.scale.setScalar(sc);m.visible=false;scene.add(m);wild.push({m,x,z,mode,ph:rnd()*7,r:mode=="fly"?15+rnd()*40:2+rnd()*5,alt:mode=="fly"?18+rnd()*45:0})}
+function addWild(make,x,z,sc,mode){const m=make();m.scale.setScalar(sc);m.rotation.order="YXZ";m.visible=false;scene.add(m);wild.push({m,x,z,mode,ph:rnd()*7,r:mode=="fly"?15+rnd()*40:2+rnd()*5,alt:mode=="fly"?18+rnd()*45:0,flap:1,lean:0,pyaw:0})}
 const roadPts=roads.filter(r=>r[1]).flatMap(r=>r[2]);
 function scatter(make,n,sc,mode,ok){for(let i=0,t=0;i<n&&t<n*60;t++){const[a,b]=pick(roadPts),x=a+rnd()*90-45,z=b+rnd()*90-45;if(onRoad(x,z)||!ok(height(x,z),cover(x,z),x,z))continue;addWild(make,x,z,sc,mode);i++}}
 const land=h=>h>=1,open=(h,c)=>h>=1&&(c==4||c==3),woods=(h,c)=>h>=1&&c==2;
@@ -1154,8 +1163,19 @@ function animals(t,fx,fz,range){animFrame++;
  for(const w of animNear){const{m,x,z,mode,ph,r}=w;
   if(!w.detail&&(animFrame+w.ph*10|0)%3)continue; // far tier updates 1/3 frames, glide via time-based paths
  const{wings,head}=m.userData,a=t*(mode=="fly"?.25:mode=="swim"?.15:.35)+ph,moving=Math.sin(a*2)>0;
- if(mode=="fly"){const px=x+Math.cos(a)*r,pz=z+Math.sin(a)*r;m.position.set(px,Math.max(0,height(x,z))+w.alt,pz);m.rotation.y=-a;const f=t*6+ph,fl=Math.sin(f+.5*Math.sin(f))*.45;for(let i=0;i<wings.length;i++)wings[i].rotation.z=fl*wings[i].userData.side}
- else if(mode=="swim"){m.position.set(x+Math.cos(a)*r,-.6,z+Math.sin(a)*r);m.rotation.y=-a;const fl=Math.sin(t*2+.5*Math.sin(t*2))*.35;for(let i=0;i<wings.length;i++)wings[i].rotation.z=fl*wings[i].userData.side}
+ if(mode=="fly"){const px=x+Math.cos(a)*r,pz=z+Math.sin(a)*r;m.position.set(px,Math.max(0,height(x,z))+w.alt,pz);m.rotation.y=-a;
+  // additive lean: bank into the circling turn (tighter circle = more bank)
+  m.rotation.z=MO()*Math.min(.5,14/Math.max(12,r));
+  // flap/glide inertialization: flap amplitude eases between bursts and
+  // glides instead of switching; body counter-pitches against the stroke
+  const burst=Math.sin(t*.23+ph*2.7)>.05?1:.12;w.flap+=(burst-w.flap)*Math.min(1,adt*1.4);
+  const f=t*6+ph,fl=Math.sin(f+.5*Math.sin(f))*.45*(.25+.75*w.flap);
+  m.rotation.x=Math.sin(f-1.2)*.07*w.flap*MO();
+  for(let i=0;i<wings.length;i++)wings[i].rotation.z=fl*wings[i].userData.side}
+ else if(mode=="swim"){m.position.set(x+Math.cos(a)*r,-.6,z+Math.sin(a)*r);m.rotation.y=-a;
+  m.rotation.z=MO()*Math.min(.28,7/Math.max(8,r)); // bank into the turn
+  const fl=Math.sin(t*2+.5*Math.sin(t*2))*.35;m.rotation.x=Math.sin(t*2-1.1)*.05*MO(); // counter-pitch vs flipper stroke
+  for(let i=0;i<wings.length;i++)wings[i].rotation.z=fl*wings[i].userData.side}
  else{const px=mode=="perch"?x:x+Math.sin(a)*r;m.position.set(px,Math.max(-.3,height(px,z))+(mode=="perch"?3:0),z);walker(w,t,a,px,moving,head)}}}
 // ---------- stops ----------
 function label(text){const c=document.createElement("canvas");c.width=512;c.height=80;const g=c.getContext("2d");g.fillStyle="#3f2f1ee6";g.fillRect(0,0,512,80);g.fillStyle="#fdf3d8";g.font="bold 40px Trebuchet MS,sans-serif";g.textAlign="center";g.textBaseline="middle";g.fillText(text,256,42,490);const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;const s=new THREE.Sprite(new THREE.SpriteMaterial({map:t}));s.scale.set(32,5,1);return s}
@@ -1164,7 +1184,7 @@ const stops=D.stops.map(([n,x,z])=>{const y=Math.max(0,height(x,z)),ring=mesh(ne
 // ---------- Easter egg: rigged T. rex at the Jurassic Park log ----------
 const trexEgg=(()=>{const logStop=D.stops.find(s=>s[0].includes("Jurassic Park log"))||[null,245,-1698];
  const cx=logStop[1],cz=logStop[2],grp=new THREE.Group();grp.visible=false;scene.add(grp);
- let mixer=null,walk=null,idle=null,loaded=false,roared=false,phase=.6,roarT=0;
+ let mixer=null,walk=null,idle=null,loaded=false,roared=false,phase=.6,roarT=0,ts=1,idleW=0,pauseT=0,prevLap=0;grp.rotation.order="YXZ";
  const roar=()=>{if(roarT>0)return;roarT=6;const att=Math.max(.12,Math.min(1,1-Math.hypot(x-cx,z-cz)/240)); // distance-culled voice
   tone_(140,55,.5*att,1.1);tone_(93,47,.45*att,1.3,.05);burst(320,.35*att,.9);burst(900,.12*att,.5);
   say("🦖 Something big is stomping around the Jurassic Park log…")};
@@ -1174,7 +1194,8 @@ const trexEgg=(()=>{const logStop=D.stops.find(s=>s[0].includes("Jurassic Park l
   grp.add(m);try{ren.compile(grp,cam,scene)}catch(e){} // precompile rex programs off the approach path
   mixer=new THREE.AnimationMixer(m);
   for(const c of g.animations){if(/walk/i.test(c.name))walk=mixer.clipAction(c);if(/idle/i.test(c.name))idle=mixer.clipAction(c)}
-  (walk||idle)?.play();loaded=true;window.__trexEgg={loaded:true,clips:g.animations.map(a=>a.name),at:[cx,cz]};
+  if(walk)walk.play();if(idle){idle.play();idle.setEffectiveWeight(0)}
+  loaded=true;window.__trexEgg={loaded:true,clips:g.animations.map(a=>a.name),at:[cx,cz]};
  },undefined,e=>{window.__trexEgg={loaded:false,error:String(e&&e.message||e)}});
  // tap / click the rex to make it roar
   const ray=new THREE.Raycaster(),rv=new THREE.Vector2(); // pooled, no per-tap allocation
@@ -1187,13 +1208,28 @@ const trexEgg=(()=>{const logStop=D.stops.find(s=>s[0].includes("Jurassic Park l
   grp.visible=dist<1400;if(!grp.visible)return;
   const near=Math.hypot(x-cx,z-cz);
   if(near<75&&!roared){roared=true;roar()}else if(near>150)roared=false;
-  // patrol a small ellipse around the log, walking; pause-idle briefly each lap
-  phase+=dt*(near<75?.16:.11);
+  // patrol a small ellipse around the log; pause-idle briefly each lap.
+  // Anticipation + inertialization: pace eases down into the pause and
+  // back up out of it, walk/idle crossfade on the same eased weight, and
+  // stride warping ties clip rate to actual ground speed on the ellipse.
+  const lap=((phase%(Math.PI*2))+Math.PI*2)%(Math.PI*2);
+  if(prevLap<4.4&&lap>=4.4&&pauseT<=-8)pauseT=4; // brief pause once per lap
+  prevLap=lap;pauseT-=dt;
+  const env=pauseT>0?Math.max(0,Math.min(1,(4-pauseT)/.9,pauseT/.9)):0;
+  const ease=env*env*(3-2*env); // anticipation in, recovery out
+  const base=near<75?.16:.11,pace=base*(1-ease*.97);
+  phase+=dt*pace;
   const px=cx+Math.cos(phase)*27,pz=cz+Math.sin(phase)*19;
   const dx=-Math.sin(phase)*27,dz=Math.cos(phase)*19;
   grp.position.set(px,Math.max(0,height(px,pz)),pz);
   grp.rotation.y=Math.atan2(dx,dz);
-  if(mixer)mixer.update(dt*(near<75?1.25:1))};
+  grp.rotation.z=MO()*.045*(1-ease); // additive lean into the ellipse turn
+  idleW+=(ease-idleW)*Math.min(1,dt*2.2);
+  if(walk&&idle){walk.setEffectiveWeight(1-idleW);idle.setEffectiveWeight(idleW)}
+  const ground=Math.hypot(dx,dz)*pace; // units/sec along the ellipse
+  const wantTs=Math.max(.2,Math.min(1.6,ground/2.85));
+  ts+=(wantTs-ts)*Math.min(1,dt*2.5); // inertialized timeScale, no snap
+  if(mixer)mixer.update(dt*ts)};
 })();
 // ---------- /Easter egg ----------
 // ---------- vehicle ----------
@@ -1283,9 +1319,16 @@ function truck(dt,t){const m=MO(),spd=v,a=clamp((spd-lastSpd)/dt,-60,60),yaw=cla
   const paved=onRoad(x,z);roadF.frequency.setTargetAtTime(paved?500+r*900:900+r*1400,n,.1);roadG.gain.setTargetAtTime(god?0:r*(paved?.12:.3)*RIDE.road,n,.1)}}
 // walkers: heading eases through turns, wind-up before a peck, gait and step sound scale with size
 function walker(w,t,a,px,moving,head){const m=w.m,sc=m.scale.x,k=1-Math.exp(-adt*6/Math.sqrt(sc/3)),want=Math.cos(a)>=0?Math.PI/2:-Math.PI/2;
- m.rotation.y+=Math.atan2(Math.sin(want-m.rotation.y),Math.cos(want-m.rotation.y))*k;
+ const dyaw=Math.atan2(Math.sin(want-m.rotation.y),Math.cos(want-m.rotation.y))*k;
+ m.rotation.y+=dyaw;
+ // additive lean into the turn, inertialized; head counter-rotates to
+ // keep its gaze level while the body rolls under it
+ const leanT=MO()*Math.max(-.3,Math.min(.3,dyaw/Math.max(adt,.001)*.14));
+ w.lean+=(leanT-w.lean)*Math.min(1,adt*5);m.rotation.z=w.lean;
+ if(head)head.rotation.z=-w.lean*.75;
  if(w.mode=="perch")return head&&peck(head,t,w.ph,moving);
  const g=t*11/Math.sqrt(sc)+w.ph,pace=Math.abs(Math.cos(a)),c=Math.floor(g/Math.PI);m.position.y+=Math.abs(Math.sin(g))*.06*sc*pace*MO();
+ m.rotation.x=Math.sin(g*2)*.035*pace*MO(); // gait pitch, phase-locked to the bob
  if(head)peck(head,t,w.ph,moving);
  if(c!==w.c){w.c=c;if(stepGap<=0&&pace>.3&&!god&&Math.abs(px-x)<22&&Math.abs(w.z-z)<22){burst(1400/sc,.05*sc,.05+sc*.02);stepGap=.12}}}
 function peck(head,t,ph,moving){const s=Math.sin(t*5+ph);head.rotation.x=moving?head.rotation.x*.85:s>0?s*.8:s*.22}
@@ -1590,6 +1633,12 @@ function ride(dt,t){
  else if(k=="horse"){const s=Math.min(1,Math.abs(v)/14),m=.35+.65*MO();gait+=dt*(v<0?-1:1)*(s>.02?4+s*7:0);
   for(let i=0;i<4;i++)legs[i].l.rotation.x=Math.sin(gait+legs[i].ph)*.6*s;
   hb.position.y=Math.abs(Math.sin(gait))*.35*s*m;neck.rotation.x=Math.sin(gait*2)*.09*s*m+Math.sin(t*.8)*.04*(1-s)*m;tail.rotation.x=step(tailS,.25+s*.7+Math.sin(t*2)*.12*m,dt);
+  // counter-rotation: barrel rolls against the gait while the neck yaws
+  // the other way; additive lean follows the truck roll spring into
+  // turns; pitch anticipates acceleration and recovers on braking
+  hb.rotation.z=Math.sin(gait)*.045*s*m+body.rotation.z*1.6;
+  neck.rotation.y=-Math.sin(gait)*.06*s*m;
+  hb.rotation.x=Math.max(-.06,Math.min(.06,-acc*.004))*m;
   const b=Math.floor(gait/(Math.PI/2));if(b!==beat){beat=b;if(s>.05&&!god){burst(500,.12+s*.2,.07);tone_(150,70,.1+s*.12,.07)}}}
  else if(k=="bike"){for(let i=0;i<2;i++)rims[i].rotation.x+=v*dt/.9;bb.rotation.z=body.rotation.z*-2}
  else if(k=="boat"){const m=MO();boat.position.y=Math.sin(t*1.7)*.3*m;boat.rotation.z=Math.sin(t*1.3)*.035*m;boat.rotation.x=Math.sin(t*1.1)*.025*m-Math.min(.06,Math.abs(v)*.002)}}
