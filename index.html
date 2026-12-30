@@ -681,9 +681,10 @@ const bytes=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
 const LC=bytes(D.L);
 function height(x,z){const fx=(x-W)/S,fz=(z-N)/S,i=Math.floor(fx),j=Math.floor(fz);if(i<0||j<0||i>=nx-1||j>=nz-1)return -5;const u=fx-i,v=fz-j,k=j*nx+i;return(H[k]*(1-u)+H[k+1]*u)*(1-v)+(H[k+nx]*(1-u)+H[k+nx+1]*u)*v}
 const cover=(x,z)=>LC[Math.round((z-N)/S)*nx+Math.round((x-W)/S)]||0;
-const grid=new Set(),G=6,gk=(i,j)=>i*100000+j;
-for(const[w,,p]of roads){const r=Math.ceil((w/2+4)/G);for(let i=1;i<p.length;i++){const[a,b]=p[i-1],[c,d]=p[i],n=Math.ceil(Math.hypot(c-a,d-b)/G)||1;for(let k=0;k<=n;k++){const u=Math.round((a+(c-a)*k/n)/G),v=Math.round((b+(d-b)*k/n)/G);for(let q=-r;q<=r;q++)for(let t=-r;t<=r;t++)if(q*q+t*t<=r*r)grid.add(gk(u+q,v+t))}}}
+const grid=new Set(),dgrid=new Set(),G=6,gk=(i,j)=>i*100000+j;
+for(const[w,c,p]of roads){const r=Math.ceil((w/2+4)/G);for(let i=1;i<p.length;i++){const[a,b]=p[i-1],[c,d]=p[i],n=Math.ceil(Math.hypot(c-a,d-b)/G)||1;for(let k=0;k<=n;k++){const u=Math.round((a+(c-a)*k/n)/G),v=Math.round((b+(d-b)*k/n)/G);for(let q=-r;q<=r;q++)for(let t=-r;t<=r;t++)if(q*q+t*t<=r*r){grid.add(gk(u+q,v+t));if(c)dgrid.add(gk(u+q,v+t))}}}}
 const onRoad=(x,z)=>grid.has(gk(Math.round(x/G),Math.round(z/G)));
+const onDirt=(x,z)=>dgrid.has(gk(Math.round(x/G),Math.round(z/G))); // dirt roads only (c flag); paved = onRoad && !onDirt
 const scene=new THREE.Scene();scene.background=new THREE.Color("#9fd3ea");scene.fog=new THREE.Fog("#9fd3ea",700,3200);
 const cam=new THREE.PerspectiveCamera(60,innerWidth/innerHeight,1,40000);
 const ren=new THREE.WebGLRenderer({antialias:true,logarithmicDepthBuffer:true});ren.info.autoReset=false;ren.setPixelRatio(Math.min(devicePixelRatio,1.5));ren.setSize(innerWidth,innerHeight);document.body.prepend(ren.domElement);
@@ -1599,6 +1600,91 @@ function gfx(dt,t){
  sunV.value.copy(sunDir).transformDirection(cam.matrixWorldInverse);
  const br=key.b||auto&&hold>0;for(let i=0;i<2;i++)lamps[i].visible=!!br;
  if(Q1.high)reflect()}
+// ---------- deformable ground: tire trails, mud drag, dust/spray ----------
+// Own lightweight take on the GroundsJS idea (Apache-2.0): no heightfield deformation —
+// two dark rut ribbons are stamped behind the wheels into ONE preallocated ring buffer
+// (900 segments x 2 ruts, ~2.2 km of trail), fading with age and overwritten oldest-first.
+// Spray/dust is a second fixed pool. No per-frame allocation in either system.
+let wetK=0; // 0 dry dirt .. 1 saturated mud; drive physics reads this for drag/top speed
+const TRMAX=900,trBirth=new Float32Array(TRMAX),trBase=new Float32Array(TRMAX);
+const trPos=new Float32Array(TRMAX*24),trCol=new Float32Array(TRMAX*32),trIdx=new Uint32Array(TRMAX*12);
+for(let i=0;i<TRMAX;i++)for(let r=0;r<2;r++){const a=i*8+r*4;trIdx.set([a,a+1,a+2,a+1,a+3,a+2],i*12+r*6)}
+const trGeo=new THREE.BufferGeometry();
+trGeo.setAttribute("position",new THREE.BufferAttribute(trPos,3).setUsage(THREE.DynamicDrawUsage));
+trGeo.setAttribute("color",new THREE.BufferAttribute(trCol,4).setUsage(THREE.DynamicDrawUsage));
+trGeo.setIndex(new THREE.BufferAttribute(trIdx,1));trGeo.setDrawRange(0,0);
+const trailMesh=new THREE.Mesh(trGeo,new THREE.MeshBasicMaterial({vertexColors:true,transparent:true,depthWrite:false,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2}));
+trailMesh.frustumCulled=false;trailMesh.renderOrder=6;scene.add(trailMesh); // renderOrder above route ribbon (5) so ruts show on auto tour
+const PMAX=240,pPos=new Float32Array(PMAX*3),pCol=new Float32Array(PMAX*4),pVel=new Float32Array(PMAX*3),pLife=new Float32Array(PMAX),pMax=new Float32Array(PMAX),pA=new Float32Array(PMAX);
+const pGeo=new THREE.BufferGeometry();
+pGeo.setAttribute("position",new THREE.BufferAttribute(pPos,3).setUsage(THREE.DynamicDrawUsage));
+pGeo.setAttribute("color",new THREE.BufferAttribute(pCol,4).setUsage(THREE.DynamicDrawUsage));
+const spray=new THREE.Points(pGeo,new THREE.PointsMaterial({size:2.6,map:glowTex,vertexColors:true,transparent:true,depthWrite:false,sizeAttenuation:true}));
+spray.frustumCulled=false;spray.renderOrder=7;scene.add(spray);
+let trOn=true;try{trOn=localStorage.getItem("krd-trails")!=="0"}catch(e){}
+const trBtn=document.createElement("button");trBtn.setAttribute("aria-label","Toggle tire trails");
+function trUI(){trBtn.textContent="Trails: "+(trOn?"on":"off");trBtn.setAttribute("aria-pressed",trOn);trailMesh.visible=spray.visible=trOn}
+trBtn.onclick=()=>{trOn=!trOn;try{localStorage.setItem("krd-trails",trOn?"1":"0")}catch(e){}trUI();trBtn.blur()};
+$("bar").append(trBtn);trUI();
+let trHead=0,trLive=0,trHas=false,trPX=0,trPZ=0,trFadeT=0,pHead=0,spawnAcc=0;
+const trY=(px,pz)=>Math.max(0,height(px,pz))+(onDirt(px,pz)?1.18:.45); // sit on road ribbon / terrain
+function stampRut(r,px,pz,cx,cz,lx,lz,hw,cr,cg,cb,alpha){
+ const o=(trHead*8+r*4)*3,q=(trHead*8+r*4)*4; // quad: prev-left, prev-right, cur-left, cur-right
+ trPos[o]=px-lx*hw;trPos[o+1]=trY(px-lx*hw,pz-lz*hw);trPos[o+2]=pz-lz*hw;
+ trPos[o+3]=px+lx*hw;trPos[o+4]=trY(px+lx*hw,pz+lz*hw);trPos[o+5]=pz+lz*hw;
+ trPos[o+6]=cx-lx*hw;trPos[o+7]=trY(cx-lx*hw,cz-lz*hw);trPos[o+8]=cz-lz*hw;
+ trPos[o+9]=cx+lx*hw;trPos[o+10]=trY(cx+lx*hw,cz+lz*hw);trPos[o+11]=cz+lz*hw;
+ for(let i=0;i<4;i++){trCol[q+i*4]=cr;trCol[q+i*4+1]=cg;trCol[q+i*4+2]=cb;trCol[q+i*4+3]=alpha}}
+function groundFx(dt,t){
+ const wheeled=kind==="truck"||kind==="utv"||kind==="bike",h=height(x,z);
+ const dirt=onDirt(x,z),paved=onRoad(x,z)&&!dirt,grounded=wheeled&&h>=0&&!paved;
+ // surface wetness: trade shower saturates everything, mist dampens, the low forest
+ // valley floor stays muddy, off-road earth is softer than the packed dirt road
+ let wetT=0;
+ if(grounded){wetT=wx==="shower"?.85:wx==="mist"?.35:0;
+  if(h<28&&cover(x,z)===2)wetT=Math.max(wetT,.55);
+  if(!dirt)wetT=Math.max(wetT,.3)}
+ wetK+=(wetT-wetK)*Math.min(1,dt*1.5);
+ const fx=Math.sin(dir),fz=Math.cos(dir),lx=fz,lz=-fx; // forward / left vectors
+ const off=kind==="bike"?0:1.93; // wheel track half-width (bike: single rut)
+ if(trOn&&grounded&&Math.abs(v)>1.5){
+  if(!trHas){trPX=x;trPZ=z;trHas=true}
+  const dx=x-trPX,dz=z-trPZ,d2=dx*dx+dz*dz,spacing=Q1.high?2.4:3.6;
+  if(d2>900){trPX=x;trPZ=z} // teleport (tour start / drop-in): never ribbon across the map
+  else if(d2>=spacing*spacing){
+   const hw=(kind==="bike"?.32:.55)+wetK*.22; // mud ruts spread wider than dry ones
+   const cr=.24-.13*wetK,cg=.16-.09*wetK,cb=.1-.05*wetK,alpha=.42+.34*wetK;
+   for(let r=0;r<2;r++){const s=r?off:-off;
+    stampRut(r,trPX+lx*s,trPZ+lz*s,x+lx*s,z+lz*s,lx,lz,hw,cr,cg,cb,alpha)}
+   trBirth[trHead]=t;trBase[trHead]=alpha;trHead=(trHead+1)%TRMAX;
+   trLive=Math.min(TRMAX,trLive+1);trGeo.setDrawRange(0,trLive*12);
+   trGeo.attributes.position.needsUpdate=true;trGeo.attributes.color.needsUpdate=true;
+   trPX=x;trPZ=z}}
+ else if(!grounded)trHas=false;
+ // fade: full strength ~20 s, gone by 90 s (45 s in a shower — rain washes ruts out);
+ // checked at 5 Hz over live segments only, alpha is the only thing rewritten
+ if((trFadeT-=dt)<=0){trFadeT=.2;const life=wx==="shower"?45:90;let dirty=false;
+  for(let i=0;i<trLive;i++){const age=t-trBirth[i],a=age<20?trBase[i]:trBase[i]*Math.max(0,1-(age-20)/(life-20));
+   if(Math.abs(trCol[i*32+3]-a)>.01){for(let k=0;k<8;k++)trCol[i*32+k*4+3]=a;dirty=true}}
+  if(dirty)trGeo.attributes.color.needsUpdate=true}
+ // dust (dry) / mud spray (wet) off the rear wheels, pooled ring of 240 points
+ if(trOn&&grounded&&Math.abs(v)>6){
+  spawnAcc+=dt*Math.min(55,Math.abs(v)*1.15)*(Q1.high?1:.5);
+  while(spawnAcc>=1){spawnAcc--;const i=pHead;pHead=(pHead+1)%PMAX;
+   const s=(i%2?off:-off)||(Math.random()-.5)*.6,spread=(Math.random()-.5)*3;
+   pPos[i*3]=x+lx*s-fx*1.9;pPos[i*3+1]=trY(x,z)+.4;pPos[i*3+2]=z+lz*s-fz*1.9;
+   pVel[i*3]=-fx*Math.abs(v)*(.16+wetK*.22)+lx*spread;pVel[i*3+1]=1.5+Math.random()*(2+wetK*6);pVel[i*3+2]=-fz*Math.abs(v)*(.16+wetK*.22)+lz*spread;
+   pMax[i]=pLife[i]=.45+Math.random()*(.35+wetK*.4);pA[i]=.3+wetK*.5;
+   pCol[i*4]=.76-.42*wetK;pCol[i*4+1]=.62-.4*wetK;pCol[i*4+2]=.42-.28*wetK;pCol[i*4+3]=pA[i]}}
+ let pDirty=false;
+ for(let i=0;i<PMAX;i++){if(pLife[i]<=0)continue;pDirty=true;pLife[i]-=dt;
+  const drag=1-dt*(wetK>.4?.6:1.8);
+  pVel[i*3]*=drag;pVel[i*3+2]*=drag;pVel[i*3+1]-=dt*(4+wetK*15); // dust hangs, mud arcs and falls
+  pPos[i*3]+=pVel[i*3]*dt;pPos[i*3+1]+=pVel[i*3+1]*dt;pPos[i*3+2]+=pVel[i*3+2]*dt;
+  pCol[i*4+3]=pA[i]*Math.max(0,pLife[i]/pMax[i])}
+ if(pDirty){pGeo.attributes.position.needsUpdate=true;pGeo.attributes.color.needsUpdate=true}
+ if(window.__krd){const ts=window.__krd.trails??(window.__krd.trails={cap:TRMAX});
+  ts.on=trOn;ts.segments=trLive;ts.wet=+wetK.toFixed(2);ts.dirt=dirt;ts.paved=paved}}
 // ---------- rides: the selected tour decides what you sit on ----------
 const B=(p,w,h,d,c,x,y,z)=>mesh(new THREE.BoxGeometry(w,h,d),c,x,y,z,p);
 const joint=(p,x,y,z)=>{const g=new THREE.Group();g.position.set(x,y,z);p.add(g);return g};
@@ -1663,9 +1749,9 @@ let last=performance.now(),tick=0,mapT=0;
  say("Drive through the gold rings, or pick a route and turn on Auto tour. Touch any driving button to take over. Unofficial, not for navigation.");
  last=performance.now()}
 ren.setAnimationLoop(now=>{const dt=Math.max(.001,Math.min(.05,(now-last)/1000));last=now;adt=dt;stepGap-=dt;
- if(auto){if(hold>0)hold-=dt;tk+=((hold>0?0:1)-tk)*(1-Math.exp(-dt*(hold>0?3.5:1.6)));{let step=RIDE.cruise*tk*dt;while(step>0&&auto){const[a,b]=auto.p[auto.i],d=Math.hypot(a-x,b-z);if(d<=step){x=a;z=b;step-=d;if(++auto.i>=auto.p.length){setAuto(false);say("Tour route complete.")}}else{dir+=Math.atan2(Math.sin(Math.atan2(a-x,b-z)-dir),Math.cos(Math.atan2(a-x,b-z)-dir))*Math.min(1,dt*6);x+=(a-x)/d*step;z+=(b-z)/d*step;step=0}}v=RIDE.cruise*tk}}
+ if(auto){if(hold>0)hold-=dt;tk+=((hold>0?0:1)-tk)*(1-Math.exp(-dt*(hold>0?3.5:1.6)));{let step=RIDE.cruise*tk*(1-.35*wetK)*dt;while(step>0&&auto){const[a,b]=auto.p[auto.i],d=Math.hypot(a-x,b-z);if(d<=step){x=a;z=b;step-=d;if(++auto.i>=auto.p.length){setAuto(false);say("Tour route complete.")}}else{dir+=Math.atan2(Math.sin(Math.atan2(a-x,b-z)-dir),Math.cos(Math.atan2(a-x,b-z)-dir))*Math.min(1,dt*6);x+=(a-x)/d*step;z+=(b-z)/d*step;step=0}}v=RIDE.cruise*tk*(1-.35*wetK)}}
  else{const on=onRoad(x,z),max=RIDE.max[on?0:1];
-  v+=((key.g?24:0)-(key.b?40:0))*dt;v-=v*(on?.35:.9)*dt;v=Math.max(-10,Math.min(max,v));
+  v+=((key.g?24:0)-(key.b?40:0))*dt;v-=v*((on?.35:.9)+wetK*.85)*dt;v=Math.max(-10,Math.min(max*(1-.3*wetK),v)); // mud drag + lower top speed when wet
   dir+=((key.l?1:0)-(key.r?1:0))*1.8*dt*Math.max(-1,Math.min(1,v/8));
   const ok=(a,b)=>kind=='boat'?height(a,b)<0:onRoad(a,b)||height(a,b)>=0&&height(a,b)-height(x,z)<=Math.hypot(a-x,b-z)*.7,tx=x+Math.sin(dir)*v*dt,tz=z+Math.cos(dir)*v*dt;
   if(ok(tx,tz)){x=tx;z=tz}else if(ok(tx,z)){x=tx;v*=.96}else if(ok(x,tz)){z=tz;v*=.96}else{thud(Math.abs(v)/45,70);v*=-.2}}
@@ -1686,7 +1772,7 @@ ren.setAnimationLoop(now=>{const dt=Math.max(.001,Math.min(.05,(now-last)/1000))
  hud(next);
  if(quiet>0&&(quiet-=dt)<=0)$("msg").hidden=true;
  if((mapT-=dt)<=0){mapT=.1;mc.drawImage(base,0,0);for(const s of stops)dot(s.p[0],s.p[1],s.got?"#ffffff":"#ffd23f",4);dot(x,z,"#d7261e",5)} // minimap 10Hz: dot moves ~2px/s at full speed
- ride(dt,now/1000);gfx(dt,now/1000);ren.render(scene,cam)});
+ ride(dt,now/1000);gfx(dt,now/1000);groundFx(dt,now/1000);ren.render(scene,cam)});
 })();
 </script>
 <div style="position:fixed;left:50%;transform:translateX(-50%);bottom:2px;font-size:11px;color:#fff;text-shadow:0 0 3px #000;white-space:nowrap">Map data © <a style="color:#fff" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> · Land cover: USGS</div>
